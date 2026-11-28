@@ -11,6 +11,7 @@ import {
   CircleHelp,
   Clock3,
   FileText,
+  Gauge,
   Fingerprint,
   Inbox,
   LoaderCircle,
@@ -27,6 +28,8 @@ import {
   X,
 } from "lucide-react";
 import { api, AuthRequiredError, initializeSession } from "./api";
+import Cockpit from "./Cockpit";
+import type { LaunchFields } from "./Cockpit";
 import Connections from "./Connections";
 import Overview from "./Overview";
 import AgentRunMap from "./AgentRunMap";
@@ -44,6 +47,7 @@ import type {
 
 type Tab =
   | "Overview"
+  | "Cockpit"
   | "Connections"
   | "Inbox"
   | "Preflight"
@@ -51,6 +55,7 @@ type Tab =
   | "Morning Brief";
 const tabs = [
   { name: "Overview" as Tab, icon: Radio },
+  { name: "Cockpit" as Tab, icon: Gauge },
   { name: "Connections" as Tab, icon: PlugZap },
   { name: "Inbox" as Tab, icon: Inbox },
   { name: "Preflight" as Tab, icon: ShieldCheck },
@@ -453,6 +458,17 @@ export default function App() {
       /* Preserve form and idempotency key for a safe retry. */
     }
   }
+  async function launchLead(fields: LaunchFields) {
+    const created = (await action(
+      "lead",
+      "/api/leads",
+      { ...fields, idempotency_key: requestKey.current },
+      "Run complete. Every call is on the comms loop.",
+    )) as Lead;
+    requestKey.current = crypto.randomUUID();
+    setSelected(created.id);
+    return created;
+  }
   async function approve() {
     if (!review) return;
     try {
@@ -644,28 +660,32 @@ export default function App() {
               <h1>
                 {tab === "Overview"
                   ? "Autonomy. With a human at the helm."
-                  : tab === "Connections"
-                    ? "Your stack. One control room."
-                    : tab === "Inbox"
-                      ? "The night shift, under control."
-                      : tab === "Preflight"
-                        ? "Evidence before ignition."
-                        : tab === "Approvals"
-                          ? "You hold the launch key."
-                          : "A clear start to your morning."}
+                  : tab === "Cockpit"
+                    ? "Ride along with Vigil."
+                    : tab === "Connections"
+                      ? "Your stack. One control room."
+                      : tab === "Inbox"
+                        ? "The night shift, under control."
+                        : tab === "Preflight"
+                          ? "Evidence before ignition."
+                          : tab === "Approvals"
+                            ? "You hold the launch key."
+                            : "A clear start to your morning."}
               </h1>
               <p>
                 {tab === "Overview"
                   ? "A live workspace for agent decisions, controlled experiments, and the evidence in between."
-                  : tab === "Connections"
-                    ? "Connect your control plane and choose the intelligence behind your agent."
-                    : tab === "Inbox"
-                      ? "Vigil handles the conversation. You decide how far it goes."
-                      : tab === "Preflight"
-                        ? "Four checks. One launch decision. Every finding is inspectable."
-                        : tab === "Approvals"
-                          ? "Review the exact action before anything changes."
-                          : "What happened, what was held, and what needs your attention."}
+                  : tab === "Cockpit"
+                    ? "Every gate, every radio call, every decision, live as it happens or replayed from the flight recorder."
+                    : tab === "Connections"
+                      ? "Connect your control plane and choose the intelligence behind your agent."
+                      : tab === "Inbox"
+                        ? "Vigil handles the conversation. You decide how far it goes."
+                        : tab === "Preflight"
+                          ? "Four checks. One launch decision. Every finding is inspectable."
+                          : tab === "Approvals"
+                            ? "Review the exact action before anything changes."
+                            : "What happened, what was held, and what needs your attention."}
               </p>
             </div>
             <div className="heading-actions">
@@ -849,17 +869,21 @@ export default function App() {
             <Metric
               title="AGENT AUTONOMY"
               value={
-                state?.policy.error
-                  ? "Unavailable"
-                  : (state?.policy.mode ?? "Unavailable")
+                !state
+                  ? " - "
+                  : state.policy.error
+                    ? "Unavailable"
+                    : state.policy.mode
               }
               icon={<ShieldCheck size={17} />}
               note={
-                state?.policy.error
-                  ? "Flag evaluation unavailable"
-                  : state?.policy.enabled
-                    ? "Runtime flag enabled"
-                    : "Runtime flag disabled"
+                !state
+                  ? "Reading live Flagsmith policy"
+                  : state.policy.error
+                    ? "Flag evaluation unavailable"
+                    : state.policy.enabled
+                      ? "Runtime flag enabled"
+                      : "Runtime flag disabled"
               }
               color="green"
             />
@@ -877,13 +901,21 @@ export default function App() {
                   : " - "
               }
               icon={<Inbox size={17} />}
-              note={`${leads.filter((l) => l.conversion_at).length} demo request${
-                leads.filter((l) => l.conversion_at).length === 1 ? "" : "s"
-              } recorded`}
+              note={
+                !state
+                  ? "Loading sandbox inbox"
+                  : `${leads.filter((l) => l.conversion_at).length} demo request${
+                      leads.filter((l) => l.conversion_at).length === 1
+                        ? ""
+                        : "s"
+                    } recorded`
+              }
             />
             <Metric
               title="EXPERIMENT VERDICT"
-              value={latest ? label(latest.verdict) : "No evidence"}
+              value={
+                !state ? " - " : latest ? label(latest.verdict) : "No evidence"
+              }
               icon={<Activity size={17} />}
               note={
                 latest ? time(latest.created_at) : "Waiting for live results"
@@ -891,6 +923,19 @@ export default function App() {
               color="amber"
             />
           </section>
+          {tab === "Cockpit" && (
+            <Cockpit
+              state={state}
+              streamConnected={connected}
+              busy={busy}
+              onLaunch={launchLead}
+              onReview={(proposal) => {
+                setReview(proposal);
+                setAck(false);
+              }}
+              onOpenLead={selectLead}
+            />
+          )}
           {tab === "Connections" && (
             <Connections
               state={state}

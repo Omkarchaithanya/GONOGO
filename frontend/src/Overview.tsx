@@ -2,7 +2,8 @@ import { Activity, ArrowRight, Bot, Radio, Workflow } from "lucide-react";
 import type { AuditEvent, State, Health } from "./types";
 import AgentRunMap from "./AgentRunMap";
 import LaunchPoll from "./LaunchPoll";
-type Destination = "Connections" | "Inbox" | "Preflight" | "Approvals";
+type Destination =
+  "Connections" | "Inbox" | "Preflight" | "Approvals" | "Cockpit";
 type TraceTone = "good" | "warn" | "bad" | "neutral";
 type TraceItem = { title: string; detail: string; tone: TraceTone };
 const stamp = (value: string) =>
@@ -440,6 +441,12 @@ export default function Overview({
               >
                 Inspect this run in Inbox <ArrowRight size={14} />
               </button>
+              <button
+                className="text-action"
+                onClick={() => onNavigate("Cockpit")}
+              >
+                Ride along in the Cockpit <ArrowRight size={14} />
+              </button>
             </aside>
           </div>
         ) : (
@@ -449,11 +456,13 @@ export default function Overview({
             <Bot size={23} />
             <div>
               <strong>
-                {needsBaseline
-                  ? "One approval before Vigil can run a lead"
-                  : state?.config.baseline_ready
-                    ? "Vigil is ready for a sandbox run"
-                    : "No agent run recorded"}
+                {!state
+                  ? "Loading the latest run from the flight recorder"
+                  : needsBaseline
+                    ? "One approval before Vigil can run a lead"
+                    : state?.config.baseline_ready
+                      ? "Vigil is ready for a sandbox run"
+                      : "No agent run recorded"}
               </strong>
               {needsBaseline ? (
                 <>

@@ -1,4 +1,5 @@
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from backend.agent import POLICY_VERSION, eligibility, grounded_reply
@@ -6,6 +7,8 @@ from backend.clients import ServiceError, UncertainWrite, items
 from backend.db import digest, now, uid
 from backend.evidence import evaluate
 from backend.preflight import run, safe_error, source_fingerprint
+
+_STATE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="state-policy")
 
 
 class Conflict(RuntimeError):
@@ -57,7 +60,12 @@ class Mission:
         experiment_id = self.settings.flagsmith_experiment_id
         baseline_key = f"baseline:{experiment_id}" if experiment_id else None
         keys = {"preflight", "connection_check", "control"} | ({baseline_key} if baseline_key else set())
+        # The live Flagsmith policy read and the database snapshot are
+        # independent network round-trips; overlapping them roughly halves
+        # dashboard latency against a remote database.
+        policy_future = _STATE_POOL.submit(self.policy)
         by_kind, by_key, events = self.store.snapshot(("lead", "proposal", "snapshot"), keys)
+        policy = policy_future.result()
         preflight = by_key.get("preflight") or {}
         connection = by_key.get("connection_check") or {}
         experiment_check = next(
@@ -82,7 +90,7 @@ class Mission:
                 "model": self.settings.agent_model,
                 "provider": self.settings.llm_provider,
             },
-            "policy": self.policy(),
+            "policy": policy,
         }
 
     def connections(self):

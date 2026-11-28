@@ -123,6 +123,17 @@ flowchart LR
 - Statistical decisions use verified Flagsmith result fields; stale, missing, malformed or insufficient evidence stays HOLD. A candidate is a recommendation requiring separate human approval.
 - The Morning Brief is deterministic and evidence-linked. It does not invent an LLM narrative or sales uplift.
 
+## Agent Cockpit: ride along with Vigil
+
+Open **Cockpit** (`#/cockpit`) to watch the agent do the work. A run is drawn as a flight through eight gates: Inbound, Flagsmith, Policy gate, Model, Fact check, Your call, Delivery and Experiment. A probe travels the path as persisted events arrive.
+
+- **Comms loop:** every audit event becomes one radio call with a mission-clock timestamp, such as `FLAGSMITH → VIGIL: Variant value_led, experiment 404` or `FLIGHT DIR → VIGIL: Key turned on fingerprint…`. The translation is deterministic code, not an LLM narrative.
+- **Black-box replay:** any recorded run can be replayed, paused, stepped or scrubbed at 1×, 4× or 16×. Gaps are time-compressed and labelled as such. **LIVE** follows the event stream.
+- **Telemetry:** model latency (request to draft), human hold time (sealed proposal to key turn), variant and autonomy, all computed from the revealed events only.
+- **Brief Vigil:** launch a real sandbox run from the Cockpit, with preset questions, and watch it fly. When Vigil reaches the human checkpoint, **Inspect & turn the key** opens the exact-payload approval with the hold-to-arm key.
+
+Nothing in the Cockpit is simulated. A gate lights only when the backend recorded the evidence.
+
 ## Watch an actual agent run
 
 There are no preloaded leads or animated sample results. Open **Overview → Start a real run** (or **Inbox → New test lead**), enter a question, and submit it. While the backend is processing, the workflow canvas can show the in-flight stage from persisted events; afterward, inspect the observed stages and expand **Inspect evidence** for the corresponding event details. The same trace is available below the conversation in Inbox.

@@ -78,3 +78,16 @@ Verification for this round: 73 tests pass, with Ruff, Prettier, tsc and the bui
 1. **Add the Flagsmith and LLM keys to the hosted site:** `FLAGSMITH_ENVIRONMENT_KEY`, `FLAGSMITH_ORG_API_KEY`, `FLAGSMITH_EXPERIMENT_ID`, and `GEMINI_API_KEY` (or `OPENAI_API_KEY` with `LLM_PROVIDER=openai`). Until then the hosted app correctly refuses every action rather than simulating results.
 2. **Connect the Flagsmith warehouse.** The last read-only check showed it `pending_connection`, which keeps Data Readiness at NO-GO.
 3. **Rehearse the story with *Present demo*.** Preflight, approve a launch, add a sandbox lead, watch the run trace, then press Stop agent.
+
+## Round 4: page audit and Agent Cockpit (Nov 28, night)
+
+A signed-in Chromium audit covered 7 routes at 1440, 1024 and 390 px and checked console errors, failed requests, overflow, clipped text and links. It found no console errors and no failed requests, and the single external link resolves.
+
+| Severity | Finding | Fix |
+|---|---|---|
+| Blocker | The sandbox dev server would not start because `.venv` and `node_modules` were missing (exit 127) | Dependencies restored, frontend rebuilt, dev command restarted |
+| High | `/api/state` ran the DB snapshot and the live Flagsmith policy read serially (about 1.6 s, with 3.8 s spikes) | The two reads now run concurrently: about 1.13 s steady state |
+| Medium | During the first load, metrics showed "Unavailable / Runtime flag disabled" and Overview said "No agent run recorded" even when runs existed | Explicit loading states until the first snapshot arrives |
+| Low | Event labels in the run timeline were cut off with an ellipsis ("FLAG ASSIGNMENT RESO…") | Labels wrap |
+
+**New: Agent Cockpit** (`#/cockpit`). This is a flight-path view of the agent run, with a radio-style comms loop, black-box replay and scrubber, run telemetry (model latency, human hold time), and a launch console. It was verified live end to end: a new lead flew through real Flagsmith and Gemini calls in about 13 s, held at YOUR CALL, and was then approved with the hold-to-arm key from the Cockpit. `HUMAN_APPROVED → POLICY_EVALUATED → REPLY_DELIVERED → APPROVAL_EXECUTED`. Two bugs were found and fixed during that test: the gates were unpositioned on a direct load of `#/cockpit`, and a draft awaiting review showed HOLDING instead of YOUR CALL.

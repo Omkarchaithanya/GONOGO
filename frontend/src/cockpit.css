@@ -1,0 +1,880 @@
+/*
+ * Agent Cockpit. Same launch-console identity: graphite, phosphor amber for
+ * "a human decides", signal green only for GO, alarm red only for NO GO.
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* Event labels wrap instead of being cut off with an ellipsis. */
+.run-event-timeline li strong {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cockpit {
+  display: grid;
+  gap: 18px;
+  margin-top: 4px;
+}
+.ck-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 28px;
+  color: var(--muted);
+}
+.ck-deck {
+  padding: 0;
+  overflow: hidden;
+  border-color: var(--line-strong);
+  background:
+    radial-gradient(ellipse 70% 90% at 85% 0, #ffb54712, transparent 60%),
+    linear-gradient(180deg, #17150f, #100f0c);
+}
+.ck-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.ck-runs {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+.ck-run-empty {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ck-run {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  flex: none;
+  min-width: 132px;
+  max-width: 200px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #ffffff05;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s var(--ease-out),
+    background 0.2s var(--ease-out);
+}
+.ck-run i {
+  grid-row: span 2;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ck-run.run-delivered i,
+.ck-run.run-converted i {
+  background: var(--go);
+}
+.ck-run.run-drafting i {
+  background: var(--phosphor);
+  animation: ck-pulse 1.1s infinite;
+}
+.ck-run.run-draft i {
+  background: var(--phosphor);
+}
+.ck-run.run-failed i {
+  background: var(--nogo);
+}
+.ck-run span {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ck-run small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.ck-run:hover {
+  border-color: var(--line-strong);
+}
+.ck-run.active {
+  border-color: var(--phosphor);
+  background: var(--phosphor-dim);
+}
+.ck-run:focus-visible,
+.ck-transport button:focus-visible,
+.ck-presets button:focus-visible {
+  outline: 2px solid var(--phosphor);
+  outline-offset: 2px;
+}
+.ck-verdict {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+.ck-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+.ck-mode i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ck-mode.mode-live i {
+  background: var(--go);
+  box-shadow: 0 0 10px var(--go);
+  animation: ck-pulse 1.4s infinite;
+}
+.ck-mode.mode-live {
+  color: var(--go);
+}
+.ck-mode.mode-replay {
+  color: var(--phosphor);
+}
+.ck-mode.mode-replay i {
+  background: var(--phosphor);
+}
+
+/* Sky: the flight path canvas. */
+.ck-sky {
+  position: relative;
+  padding: 18px 18px 6px;
+}
+.ck-sky-meta {
+  position: absolute;
+  z-index: 2;
+  top: 18px;
+  left: 20px;
+  display: grid;
+  gap: 3px;
+  max-width: 46%;
+}
+.ck-sky-meta strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+}
+.ck-sky-meta small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ck-clock {
+  position: absolute;
+  z-index: 2;
+  right: 22px;
+  bottom: 22px;
+  display: grid;
+  justify-items: end;
+}
+.ck-clock small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+.ck-clock b {
+  color: var(--phosphor);
+  font-family: var(--font-mono);
+  font-size: clamp(22px, 2.6vw, 34px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  text-shadow: 0 0 18px #ffb54755;
+}
+.ck-canvas {
+  position: relative;
+  aspect-ratio: 1000 / 300;
+  min-height: 220px;
+}
+.ck-canvas svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ck-grid {
+  stroke: #ffffff08;
+  stroke-dasharray: 2 8;
+}
+.ck-path {
+  fill: none;
+  stroke: #ffffff1a;
+  stroke-width: 2;
+  stroke-dasharray: 6 7;
+}
+.ck-path-flown {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px #ffb54788);
+}
+.ck-probe {
+  fill: #fff4dc;
+  stroke: var(--phosphor);
+  stroke-width: 3;
+}
+.ck-probe.tone-go {
+  stroke: var(--go);
+}
+.ck-probe.tone-nogo {
+  stroke: var(--nogo);
+  fill: #ffd9d8;
+}
+.ck-probe-glow {
+  animation: ck-breathe 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ck-gates {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+.ck-gate {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  width: 0;
+  height: 0;
+}
+.ck-ring {
+  position: absolute;
+  top: -19px;
+  left: -19px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: #12110e;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  transition:
+    border-color 0.4s var(--ease-out),
+    box-shadow 0.4s var(--ease-out),
+    transform 0.4s var(--ease-out);
+}
+.ck-gate-copy {
+  position: absolute;
+  bottom: 28px;
+  display: grid;
+  justify-items: center;
+  width: 128px;
+  margin-left: -64px;
+  left: 0;
+  text-align: center;
+}
+.ck-gate.label-below .ck-gate-copy {
+  top: 28px;
+  bottom: auto;
+}
+.ck-gate-copy strong {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ck-gate-copy small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.ck-gate.gate-go .ck-ring {
+  border-color: var(--go);
+  color: var(--go);
+  box-shadow: 0 0 0 4px #45e08f14;
+}
+.ck-gate.gate-go small {
+  color: var(--go);
+}
+.ck-gate.gate-live .ck-ring {
+  border-color: var(--phosphor);
+  color: var(--phosphor);
+  animation: ck-ring 1.2s ease-in-out infinite;
+}
+.ck-gate.gate-live small,
+.ck-gate.gate-call small {
+  color: var(--phosphor);
+}
+.ck-gate.gate-call .ck-ring {
+  border-color: var(--phosphor);
+  color: #1b1307;
+  background: var(--phosphor);
+  animation: ck-ring 1.6s ease-in-out infinite;
+}
+.ck-gate.gate-nogo .ck-ring {
+  border-color: var(--nogo);
+  color: var(--nogo);
+  box-shadow: 0 0 0 5px #ff5e5b1f;
+}
+.ck-gate.gate-nogo small {
+  color: var(--nogo);
+}
+.ck-gate.here .ck-ring {
+  transform: scale(1.12);
+}
+
+/* Transport: replay controls and scrubber. */
+.ck-transport {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--line);
+  background: #0c0b09;
+}
+.ck-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ck-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--ink);
+  background: #ffffff06;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ck-buttons button:hover:not(:disabled) {
+  border-color: var(--phosphor);
+}
+.ck-buttons button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ck-buttons .ck-play {
+  border-color: var(--phosphor);
+  color: #1b1307;
+  background: var(--phosphor);
+  font-weight: 600;
+}
+.ck-buttons .ck-live.on {
+  border-color: var(--go);
+  color: var(--go);
+  background: #45e08f12;
+}
+.ck-scrub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ck-scrub li {
+  flex: 1;
+  min-width: 6px;
+}
+.ck-scrub button {
+  display: block;
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: #ffffff10;
+  cursor: pointer;
+  transition:
+    background 0.25s var(--ease-out),
+    transform 0.2s var(--ease-out);
+}
+.ck-scrub button.past.tone-go,
+.ck-scrub button.past.tone-info {
+  background: #45e08f88;
+}
+.ck-scrub button.past.tone-call,
+.ck-scrub button.past.tone-live {
+  background: #ffb547bb;
+}
+.ck-scrub button.past.tone-nogo {
+  background: var(--nogo);
+}
+.ck-scrub button.now {
+  transform: scaleY(1.35);
+  box-shadow: 0 0 10px #ffb54788;
+}
+.ck-scrub button:hover {
+  transform: scaleY(1.25);
+}
+.ck-scrub-empty {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.ck-transport-note {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-align: right;
+  max-width: 220px;
+}
+
+/* Lower deck: comms loop + side column. */
+.ck-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.ck-comms {
+  display: grid;
+  padding: 0;
+  overflow: hidden;
+}
+.ck-comms > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.ck-stream {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+.ck-stream i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ck-stream.on {
+  color: var(--go);
+}
+.ck-stream.on i {
+  background: var(--go);
+}
+.ck-log {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  height: 420px;
+  margin: 0;
+  padding: 12px 10px 16px;
+  overflow-y: auto;
+  list-style: none;
+  background:
+    repeating-linear-gradient(0deg, #ffffff03 0 1px, transparent 1px 3px),
+    #0d0c0a;
+  scroll-behavior: smooth;
+}
+.ck-line {
+  display: grid;
+  grid-template-columns: 84px 150px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 8px;
+  border-left: 2px solid transparent;
+  border-radius: 4px;
+  animation: ck-in 0.35s var(--ease-out);
+}
+.ck-line:last-child {
+  background: #ffffff06;
+}
+.ck-t {
+  color: #8d8576;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ck-who {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.ck-who em {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 400;
+}
+.ck-line p {
+  margin: 0;
+  color: #e9e2d4;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.ck-line.tone-go {
+  border-left-color: #45e08f88;
+}
+.ck-line.tone-go .ck-who {
+  color: var(--go);
+}
+.ck-line.tone-call,
+.ck-line.tone-live {
+  border-left-color: var(--phosphor);
+}
+.ck-line.tone-call .ck-who,
+.ck-line.tone-live .ck-who {
+  color: var(--phosphor);
+}
+.ck-line.tone-nogo {
+  border-left-color: var(--nogo);
+}
+.ck-line.tone-nogo .ck-who {
+  color: var(--nogo);
+}
+.ck-line.tone-info .ck-who {
+  color: #cfc6b5;
+}
+.ck-caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--phosphor);
+  animation: ck-blink 0.8s steps(2) infinite;
+}
+.ck-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 6px;
+}
+.ck-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--phosphor);
+  animation: ck-pulse 1s infinite;
+}
+.ck-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.ck-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.ck-reply {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--line);
+  color: #efe8da;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.ck-side {
+  display: grid;
+  gap: 18px;
+}
+.ck-telemetry {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--line);
+}
+.ck-telemetry > div {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  background: var(--panel);
+}
+.ck-telemetry small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+.ck-telemetry b {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.ck-call {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-color: var(--phosphor);
+  background: linear-gradient(135deg, #ffb5471a, #ffb54705 60%), var(--panel);
+}
+.ck-call strong {
+  display: block;
+  margin: 6px 0 4px;
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+.ck-call p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ck-call-pulse {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--phosphor);
+  animation: ck-ring 1.4s infinite;
+}
+.ck-brief {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.ck-brief header {
+  display: grid;
+  gap: 4px;
+}
+.ck-brief header strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+.ck-brief label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ck-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.ck-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ck-presets button {
+  padding: 5px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  color: #e7dcc7;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ck-presets button:hover {
+  border-color: var(--phosphor);
+  color: var(--phosphor);
+}
+.ck-error {
+  margin: 0;
+  color: var(--nogo);
+  font-size: 13px;
+}
+.ck-brief-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ck-rocket-live {
+  animation: ck-shake 0.25s infinite;
+}
+
+@keyframes ck-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes ck-breathe {
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+@keyframes ck-ring {
+  0% {
+    box-shadow: 0 0 0 0 #ffb54777;
+  }
+  100% {
+    box-shadow: 0 0 0 12px #ffb54700;
+  }
+}
+@keyframes ck-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes ck-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes ck-shake {
+  50% {
+    transform: translate(1px, -1px);
+  }
+}
+
+@media (max-width: 1100px) {
+  .ck-lower {
+    grid-template-columns: 1fr;
+  }
+  .ck-transport {
+    grid-template-columns: 1fr;
+  }
+  .ck-transport-note {
+    max-width: none;
+    text-align: left;
+  }
+}
+@media (max-width: 760px) {
+  .ck-deck-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ck-verdict {
+    justify-content: space-between;
+  }
+  .ck-sky-meta,
+  .ck-clock {
+    position: static;
+    max-width: none;
+  }
+  .ck-clock {
+    justify-items: start;
+    margin: 10px 0 4px;
+  }
+  /* The curved path becomes a vertical gate rail on small screens. */
+  .ck-canvas {
+    aspect-ratio: auto;
+    min-height: 0;
+  }
+  .ck-canvas svg {
+    display: none;
+  }
+  .ck-gates {
+    position: static;
+    display: grid;
+    gap: 0;
+    margin-top: 10px;
+  }
+  .ck-gate {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: auto;
+    height: auto;
+    left: auto !important;
+    top: auto !important;
+    padding: 6px 0;
+  }
+  .ck-gate:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 16px;
+    top: 40px;
+    bottom: -6px;
+    width: 2px;
+    background: var(--line-strong);
+  }
+  .ck-gate.gate-go:not(:last-child)::after {
+    background: #45e08f88;
+  }
+  .ck-ring {
+    position: relative;
+    top: auto;
+    left: auto;
+    flex: none;
+    width: 34px;
+    height: 34px;
+  }
+  .ck-gate-copy,
+  .ck-gate.label-below .ck-gate-copy {
+    position: static;
+    justify-items: start;
+    width: auto;
+    margin: 0;
+    text-align: left;
+  }
+  .ck-line {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .ck-log {
+    height: 380px;
+  }
+  .ck-row {
+    grid-template-columns: 1fr;
+  }
+  .ck-buttons {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck-line,
+  .ck-probe-glow,
+  .ck-gate .ck-ring,
+  .ck-call-pulse,
+  .ck-dots i,
+  .ck-caret,
+  .ck-run i,
+  .ck-mode i,
+  .ck-rocket-live {
+    animation: none !important;
+  }
+}
+.ck-brief label {
+  margin: 0;
+}
+.ck-brief input,
+.ck-brief select,
+.ck-brief textarea {
+  margin: 0;
+}
