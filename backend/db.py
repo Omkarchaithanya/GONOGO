@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from sqlalchemy import JSON, Integer, String, create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -30,8 +31,8 @@ class Record(Base):
     """Versioned JSON documents keep the small sandbox schema migration-friendly."""
 
     __tablename__ = "records"
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    kind: Mapped[str] = mapped_column(String, index=True)
+    id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(64), index=True)
     data: Mapped[dict] = mapped_column(JSON)
     version: Mapped[int] = mapped_column(Integer, default=1)
 
@@ -39,19 +40,58 @@ class Record(Base):
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    event_type: Mapped[str] = mapped_column(String)
+    event_type: Mapped[str] = mapped_column(String(128))
     details: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[str] = mapped_column(String, default=now)
+    created_at: Mapped[str] = mapped_column(String(64), default=now)
+
+
+def database_url(url: str) -> str:
+    """Normalize a platform MySQL DSN for SQLAlchemy + PyMySQL.
+
+    Managed DSNs carry Node-style ``?ssl={...}`` options that PyMySQL cannot
+    parse; TLS is configured explicitly in ``connect_args`` instead.
+    """
+    if url.startswith("mysql://"):
+        url = url.replace("mysql://", "mysql+pymysql://", 1)
+    if url.startswith("mysql"):
+        parsed = make_url(url)
+        query = {k: v for k, v in parsed.query.items() if k not in {"ssl", "ssl-mode", "sslmode"}}
+        url = parsed.set(query=query).render_as_string(hide_password=False)
+    return url
+
+
+def connect_args(url: str) -> dict:
+    """Verified TLS for managed MySQL; plain local MySQL stays unencrypted."""
+    parsed = make_url(url.replace("mysql://", "mysql+pymysql://", 1))
+    host = parsed.host or ""
+    if "ssl" in parsed.query or host not in {"localhost", "127.0.0.1", "::1", "mysql", "db"}:
+        import certifi
+
+        return {"ssl": {"ca": certifi.where()}, "connect_timeout": 15}
+    return {"connect_timeout": 15}
 
 
 class Store:
     def __init__(self, url):
-        self.engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 20})
+        raw, url = url, database_url(url)
+        if url.startswith("sqlite"):
+            self.engine = create_engine(
+                url, connect_args={"check_same_thread": False, "timeout": 20}
+            )
 
-        @event.listens_for(self.engine, "connect")
-        def configure(connection, _):
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA busy_timeout=20000")
+            @event.listens_for(self.engine, "connect")
+            def configure(connection, _):
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA busy_timeout=20000")
+        else:
+            self.engine = create_engine(
+                url,
+                connect_args=connect_args(raw),
+                pool_pre_ping=True,
+                pool_recycle=240,
+                pool_size=5,
+                max_overflow=5,
+            )
 
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
 
@@ -79,6 +119,41 @@ class Store:
         with self.sessions() as session:
             rows = session.query(Record).filter_by(kind=kind).all()
             return sorted([dict(r.data) for r in rows], key=lambda x: x.get("created_at", ""), reverse=True)
+
+    def snapshot(self, kinds, keys, event_limit=100):
+        """Read several kinds, keyed records and recent events in one session.
+
+        Dashboard polling hits this every few seconds; one connection checkout
+        and two queries keep it fast against a remote managed database.
+        """
+        from sqlalchemy import or_
+
+        with self.sessions() as session:
+            rows = (
+                session.query(Record)
+                .filter(or_(Record.kind.in_(list(kinds)), Record.id.in_(list(keys))))
+                .all()
+            )
+            events = (
+                session.query(AuditEvent).order_by(AuditEvent.id.desc()).limit(event_limit).all()
+            )
+            by_kind = {kind: [] for kind in kinds}
+            by_key = {}
+            for row in rows:
+                if row.id in keys:
+                    by_key[row.id] = dict(row.data)
+                if row.kind in by_kind:
+                    by_kind[row.kind].append(dict(row.data))
+            for kind in by_kind:
+                by_kind[kind].sort(key=lambda x: x.get("created_at", ""), reverse=True)
+            return (
+                by_kind,
+                by_key,
+                [
+                    {"id": r.id, "event_type": r.event_type, "details": r.details, "created_at": r.created_at}
+                    for r in events
+                ],
+            )
 
     def audit(self, event_type, **details):
         with self.transaction() as session:

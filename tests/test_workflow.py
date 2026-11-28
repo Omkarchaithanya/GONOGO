@@ -207,6 +207,16 @@ def test_expired_proposal(mission):
     assert mission.store.get(p["id"])["status"] == "EXPIRED"
 
 
+def test_duplicate_pending_delivery_is_rejected(mission):
+    lead = mission.ingest(lead_data())
+    first = mission.propose({"action": "deliver", "lead_id": lead["id"]})
+    with pytest.raises(Conflict, match="already pending"):
+        mission.propose({"action": "deliver", "lead_id": lead["id"]})
+    mission.reject(first["id"])
+    second = mission.propose({"action": "deliver", "lead_id": lead["id"]})
+    assert second["status"] == "PENDING"
+
+
 def test_changed_policy_and_draft_invalidate_approval(mission):
     lead = mission.ingest(lead_data())
     p = mission.propose({"action": "deliver", "lead_id": lead["id"]})

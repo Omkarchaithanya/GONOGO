@@ -153,6 +153,10 @@ def mission(tmp_path):
         flagsmith_environment_key="test-env",
         flagsmith_org_api_key="test-key",
         flagsmith_experiment_id=1,
+        manus_jwt_secret="",
+        manus_project_id="",
+        manus_oauth_api_url="",
+        manus_oauth_portal_url="",
     )
     store = Store(settings.database_url)
     Base.metadata.create_all(store.engine)

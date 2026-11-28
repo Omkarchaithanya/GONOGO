@@ -172,7 +172,7 @@ code {
   font-family: monospace;
   letter-spacing: 2px;
   color: #839487;
-  font-size: 8px;
+  font-size: 10px;
   margin-left: 39px;
   margin-top: -2px;
 }
@@ -398,7 +398,7 @@ textarea {
 .workspace-label span {
   border: 1px solid #334434;
   color: #8d9e8d;
-  font-size: 8px;
+  font-size: 10px;
   border-radius: 3px;
   padding: 2px 4px;
   letter-spacing: 0.5px;
@@ -482,7 +482,7 @@ textarea {
   border-radius: 50%;
 }
 .tiny-label {
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
   color: #7c8d80;
 }
@@ -546,7 +546,7 @@ textarea {
   color: #c4cec5;
 }
 .sandbox-chip {
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
   color: #859b86;
   border: 1px solid #334133;
@@ -596,7 +596,7 @@ textarea {
   gap: 10px;
   align-items: center;
   color: #8d9d90;
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
   margin-bottom: 15px;
 }
@@ -847,7 +847,7 @@ textarea {
   margin-top: 28px;
 }
 .variant {
-  font-size: 8px;
+  font-size: 10px;
   border: 1px solid #44513b;
   border-radius: 3px;
   padding: 2px 5px;
@@ -1055,7 +1055,7 @@ textarea {
   color: #849b89;
 }
 .findings small {
-  font-size: 8px;
+  font-size: 10px;
 }
 .experiment-body {
   padding: 25px;
@@ -1089,7 +1089,7 @@ textarea {
 }
 .variant-cards small {
   font-family: monospace;
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
   display: block;
   color: #92a487;
@@ -1401,7 +1401,7 @@ textarea {
 }
 .fingerprint span {
   font-family: monospace;
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
   display: block;
   margin-bottom: 6px;
@@ -1700,7 +1700,7 @@ summary:hover {
     padding: 15px;
   }
   .metric-top {
-    font-size: 7px;
+    font-size: 9px;
     letter-spacing: 0.4px;
   }
   .metric > strong {
@@ -1799,7 +1799,7 @@ summary:hover {
     min-height: 110px;
   }
   .metric-top {
-    font-size: 8px;
+    font-size: 10px;
   }
   .metric-top svg {
     width: 17px;
@@ -1857,7 +1857,7 @@ summary:hover {
     left: 30px;
   }
   .login-foot {
-    font-size: 8px;
+    font-size: 10px;
   }
 }
 @media (max-width: 700px) {
@@ -1888,7 +1888,7 @@ summary:hover {
   .sidebar .nav-item {
     flex-direction: column;
     gap: 5px;
-    font-size: 8px;
+    font-size: 10px;
     margin: 0;
     padding: 7px 13px;
     width: auto;
@@ -1934,7 +1934,7 @@ summary:hover {
     margin-top: -5px;
   }
   .page-heading .eyebrow {
-    font-size: 8px;
+    font-size: 10px;
     margin-bottom: 11px;
   }
   .metrics {
@@ -1945,7 +1945,7 @@ summary:hover {
     padding: 15px;
   }
   .metric-top {
-    font-size: 7px;
+    font-size: 9px;
     margin-bottom: 13px;
   }
   .metric > p {
@@ -1978,7 +1978,7 @@ summary:hover {
     margin-bottom: 18px;
   }
   .station .badge {
-    font-size: 7px;
+    font-size: 9px;
     padding: 5px;
   }
   .station-number {
@@ -1999,7 +1999,7 @@ summary:hover {
     text-align: right;
   }
   .station-wait {
-    font-size: 8px;
+    font-size: 10px;
   }
   .experiment-body {
     padding: 20px;
@@ -2041,7 +2041,7 @@ summary:hover {
     gap: 8px;
   }
   .proposal-main small {
-    font-size: 8px;
+    font-size: 10px;
   }
   .proposal-row > .secondary {
     margin-left: 44px;
@@ -2087,7 +2087,7 @@ summary:hover {
     padding: 0 20px 25px;
   }
   .content-footer {
-    font-size: 8px;
+    font-size: 10px;
     gap: 15px;
   }
   .login-shell {
@@ -2107,7 +2107,7 @@ summary:hover {
     display: none;
   }
   .login-art > .eyebrow {
-    font-size: 8px;
+    font-size: 10px;
     margin-top: 22px;
     margin-bottom: 12px;
   }
@@ -2176,7 +2176,7 @@ summary:hover {
 }
 .gauge-label > span {
   font-family: monospace;
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 0.7px;
   color: #839b7c;
 }
@@ -2205,7 +2205,7 @@ summary:hover {
   margin-left: 5px;
 }
 .evidence-gauge > p {
-  font-size: 8px;
+  font-size: 10px;
   margin-top: 12px;
 }
 .patch-suggestion {
@@ -2396,5 +2396,53 @@ summary:hover {
 @media (max-width: 1100px) {
   .connections-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Manus sign-in gate */
+.login-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 20% 10%, #1d2a1d 0, transparent 45%),
+    radial-gradient(circle at 85% 90%, #16221a 0, transparent 40%), #0d120e;
+}
+.login-card {
+  width: 100%;
+  max-width: 410px;
+  padding: 38px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #141a15;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+}
+.login-card h1 {
+  margin: 26px 0 12px;
+  font-size: 27px;
+  font-weight: 450;
+  letter-spacing: -0.7px;
+}
+.login-card p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+.login-button {
+  width: 100%;
+  margin: 26px 0 16px;
+  justify-content: center;
+  text-decoration: none;
+}
+.login-card small {
+  display: block;
+  color: #72816d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media (max-width: 480px) {
+  .login-card {
+    padding: 28px 22px;
   }
 }

@@ -1,6 +1,26 @@
 # Verification record
 
-## Current verification — November 26, 2026
+## Hosted release — November 28, 2026
+
+- Backend suite: **72 passed** (adds hosted sign-in, forged-project rejection, OAuth state, and managed-DSN tests). Ruff, compileall, Prettier, TypeScript, and the Vite build pass.
+- Managed TiDB: migrations apply; Unicode round-trips; the approval claim is single-winner. `/api/state` dropped from 6.5 s to 1.16 s after batching the dashboard read into one session.
+- Hosted access: unauthenticated APIs return 401; a valid project session gets 200; writes without CSRF or from a foreign origin get 403; sign-in redirects to Manus with the correct callback.
+- Browser re-audit after the legibility and mobile fixes: all six tabs at 1440/1024/768/390 px, populated states, and the interaction flow show no overflow and no JavaScript errors.
+- See `docs/judge-review.md` for the full findings and fix log.
+
+## Current verification — November 28, 2026
+
+- Backend suite: **68 passed**, with one Starlette/httpx adapter deprecation warning. This includes a new regression test that rejects a duplicate pending delivery proposal for the same lead and a hermetic missing-provider-key test.
+- Ruff, Python compilation, frontend Prettier, TypeScript, and the Vite production build pass. The final built bundle is 317.80 kB JavaScript (97.74 kB gzip) and 94.08 kB CSS (20.98 kB gzip).
+- Added URL-backed workspace routes (`#/overview`, `#/inbox/<lead-id>`, `#/preflight`, and others), browser back/forward support, scroll reset on tab change, and a skip-to-content control. Browser verification confirmed reload and back navigation restore the correct tab and active navigation state.
+- Added dialog labelling and body scroll locking. The mobile approval dialog fits within a 390px viewport without horizontal overflow.
+- Added conservative response headers: `nosniff`, `DENY` framing, no-referrer, a restricted permissions policy, same-origin opener policy, a CSP on the dashboard HTML, immutable caching for hashed assets, and `no-store` for API responses.
+- Browser audit at 1440, 1024, 768, and 390px across all six tabs found no horizontal overflow, no JavaScript errors, and no clipped navigation labels. Mobile navigation uses 9px labels and six equal-width targets that fit a 390px viewport.
+- Populated-state browser checks confirmed the running experiment no longer offers an invalid launch action, pending delivery proposals replace the delivery/regenerate actions with a review path, and an uncertain exposure shows an inspection message without issuing a replay request.
+- No Flagsmith mutation, lead, exposure, conversion, launch, stop, or rollout was sent during this verification. Service credentials are not configured in this sandbox, so live provider and live Flagsmith behavior remains unverified here.
+- CI workflow added for backend tests, Ruff, Python compilation, frontend formatting, TypeScript, and the production build. A Linux/macOS `scripts/start.sh` mirrors the existing Windows start flow.
+
+## Prior verification — November 26, 2026
 
 - After restarting the app from the updated source, `/api/health`, `/api/connections`, and `/api/state` respond successfully; state reports experiment `404` as `running` and `baseline_ready: false`.
 - Fresh read-only live Flagsmith check at 21:00 IST: policy `assist` with delivery enabled; experiment `404` connected/running; warehouse `pending_connection`. Fresh preflight: Identity `GO`, Telemetry `GO` (52% staged enrollment), Policy `GO`, Data Readiness `NO_GO`.

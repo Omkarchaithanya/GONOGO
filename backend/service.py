@@ -54,25 +54,28 @@ class Mission:
             return {"enabled": False, "mode": "observe", "error": safe_error(exc)}
 
     def state(self):
-        preflight = self.store.get("preflight") or {}
-        connection = self.store.get("connection_check") or {}
+        experiment_id = self.settings.flagsmith_experiment_id
+        baseline_key = f"baseline:{experiment_id}" if experiment_id else None
+        keys = {"preflight", "connection_check", "control"} | ({baseline_key} if baseline_key else set())
+        by_kind, by_key, events = self.store.snapshot(("lead", "proposal", "snapshot"), keys)
+        preflight = by_key.get("preflight") or {}
+        connection = by_key.get("connection_check") or {}
         experiment_check = next(
             (check for check in connection.get("checks", []) if check.get("name") == "Experiment"),
             {},
         )
-        experiment_id = self.settings.flagsmith_experiment_id
         return {
-            "leads": self.store.list("lead"),
-            "proposals": self.store.list("proposal"),
+            "leads": by_kind["lead"],
+            "proposals": by_kind["proposal"],
             "checks": preflight.get("checks", []),
-            "snapshots": self.store.list("snapshot")[:20],
-            "events": self.store.events(),
-            "control": self.store.get("control"),
+            "snapshots": by_kind["snapshot"][:20],
+            "events": events,
+            "control": by_key.get("control"),
             "config": {
                 "experiment_id": experiment_id,
                 "experiment_status": experiment_check.get("value", {}).get("status"),
                 "experiment_checked_at": connection.get("checked_at"),
-                "baseline_ready": bool(experiment_id and self.store.get(f"baseline:{experiment_id}")),
+                "baseline_ready": bool(baseline_key and by_key.get(baseline_key)),
                 "environment": "Configured sandbox"
                 if self.settings.readiness()["flagsmith"]
                 else "Not configured",
@@ -505,6 +508,15 @@ class Mission:
             if action == "deliver":
                 if not lead or not lead.get("draft") or lead["status"] != "DRAFT":
                     raise Conflict("A ready draft is required.")
+                if any(
+                    p["action"] == "deliver"
+                    and p["status"] in {"PENDING", "EXECUTING"}
+                    and p["payload"].get("lead_id") == lead["id"]
+                    for p in self.store.list("proposal")
+                ):
+                    raise Conflict(
+                        "A delivery proposal is already pending for this lead."
+                    )
                 payload = {
                     "lead_id": lead["id"],
                     "reply": lead["draft"]["reply"],
@@ -946,10 +958,18 @@ class Mission:
             "pending": len(pending),
             "failed": sum(x["status"] == "FAILED" for x in leads),
         }
+        lead_word = "lead" if counts["leads"] == 1 else "leads"
+        reply_word = "reply" if counts["delivered"] == 1 else "replies"
+        request_word = (
+            "request" if counts["demo_requests"] == 1 else "requests"
+        )
         return {
-            "summary": f"Vigil received {counts['leads']} sandbox leads, delivered {counts['delivered']} replies, "
-            f"and recorded {counts['demo_requests']} sandbox demo requests. "
-            f"{counts['pending']} proposals need review. These are test interactions, not sales uplift.",
+            "summary": f"Vigil received {counts['leads']} sandbox {lead_word}, "
+            f"delivered {counts['delivered']} {reply_word}, "
+            f"and recorded {counts['demo_requests']} sandbox demo {request_word}. "
+            f"{counts['pending']} proposal{'s' if counts['pending'] != 1 else ''} "
+            f"{'need' if counts['pending'] != 1 else 'needs'} review. "
+            "These are test interactions, not sales uplift.",
             "counts": counts,
             "pending": pending,
             "created_at": now(),

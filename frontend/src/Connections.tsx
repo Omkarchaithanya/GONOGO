@@ -228,7 +228,8 @@ export default function Connections({
                 <strong>Connect your sandbox</strong>
                 <p>
                   Add <code>FLAGSMITH_ENVIRONMENT_KEY</code> and{" "}
-                  <code>FLAGSMITH_ORG_API_KEY</code> to <code>.env</code>, then
+                  <code>FLAGSMITH_ORG_API_KEY</code> as backend secrets (
+                  <code>.env</code> locally, project secrets when hosted), then
                   restart the backend. Set <code>FLAGSMITH_EXPERIMENT_ID</code>{" "}
                   after creating your experiment.
                 </p>
@@ -317,10 +318,10 @@ export default function Connections({
               does not send data to a provider.
             </p>
             <p className="small muted">
-              Backend settings load at startup. After editing <code>.env</code>,
-              stop the backend terminal, run <code>scripts\start.ps1</code>
-              again, then refresh this page. Refreshing the browser alone does
-              not reload the API key.
+              Backend settings load at startup. After changing a key, restart
+              the backend (<code>scripts/start.sh</code> locally, or redeploy
+              when hosted), then refresh this page. Refreshing the browser alone
+              does not reload the API key.
             </p>
             {!data.services[provider] && (
               <div className="connection-setup">
@@ -334,7 +335,7 @@ export default function Connections({
                       ? "OPENAI_API_KEY"
                       : "GEMINI_API_KEY"}
                   </code>{" "}
-                  in <code>.env</code> and restart. Keys stay on the backend and
+                  as a backend secret and restart. Keys stay on the backend and
                   are never returned to this page.
                 </p>
               </div>

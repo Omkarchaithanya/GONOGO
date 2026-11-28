@@ -10,11 +10,12 @@ from urllib.parse import urlparse
 from alembic import command
 from alembic.config import Config
 from fastapi import BackgroundTasks, FastAPI, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend import auth
 from backend.agent import Agent
 from backend.clients import FlagsmithClient, ServiceError
 from backend.config import ROOT, Settings
@@ -76,7 +77,8 @@ def create_app(settings=None, store=None, flags=None, agent=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        with nullcontext() if supplied_store else single_instance():
+        needs_lock = not supplied_store and settings.database_url.startswith("sqlite")
+        with single_instance() if needs_lock else nullcontext():
             try:
                 if not supplied_store:
                     config = Config(str(ROOT / "alembic.ini"))
@@ -97,7 +99,20 @@ def create_app(settings=None, store=None, flags=None, agent=None):
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=["*"] if settings.hosted else ["localhost", "127.0.0.1", "[::1]"],
+    )
+
+    secure_cookies = settings.hosted
+    auth_exempt = {
+        "/api/health",
+        "/healthz",
+        "/api/auth/login",
+        "/api/auth/me",
+        "/api/auth/logout",
+        "/api/oauth/callback",
+    }
 
     def session(request):
         token = request.cookies.get("gonogo_session", "")
@@ -110,27 +125,71 @@ def create_app(settings=None, store=None, flags=None, agent=None):
     async def protect(request, call_next):
         if request.url.path.startswith("/api/"):
             origin = request.headers.get("origin")
-            if origin and urlparse(origin).netloc != request.headers.get("host"):
+            hosts = {
+                request.headers.get("host", ""),
+                request.headers.get("x-forwarded-host", ""),
+            }
+            extra = {item.strip() for item in settings.allowed_origins.split(",") if item.strip()}
+            if origin and urlparse(origin).netloc not in hosts and origin not in extra:
                 return JSONResponse({"detail": "Cross-origin API requests are not allowed."}, status_code=403)
-            if request.client and request.client.host not in {"127.0.0.1", "::1", "testclient"}:
+            if (
+                not settings.hosted
+                and request.client
+                and request.client.host not in {"127.0.0.1", "::1", "testclient"}
+            ):
                 return JSONResponse(
                     {"detail": "This sandbox accepts local connections only."}, status_code=403
                 )
-            if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            if request.url.path not in auth_exempt:
+                user = auth.identity(request, settings)
+                if auth.configured(settings) and not user:
+                    return JSONResponse(
+                        {
+                            "detail": "Sign in with Manus to open Mission Control.",
+                            "code": "auth_required",
+                            "login_url": "/api/auth/login",
+                        },
+                        status_code=401,
+                    )
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {
+                "/api/auth/logout",
+                "/api/oauth/callback",
+            }:
                 value = session(request)
                 if not value or not hmac.compare_digest(
                     request.headers.get("x-csrf-token", ""), value["csrf"]
                 ):
                     return JSONResponse(
-                        {"detail": "Refresh the local session and try again.", "code": "csrf_expired"},
+                        {"detail": "Refresh the session and try again.", "code": "csrf_expired"},
                         status_code=403,
                     )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        if not settings.hosted:
+            response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(), geolocation=(), payment=()"
+        )
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        elif request.url.path.startswith("/assets/"):
+            response.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable"
+            )
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        if request.url.path == "/" or request.url.path.endswith(".html"):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                "font-src 'self'; connect-src 'self'; "
+                "frame-ancestors 'self' https://*.manus.im https://manus.im "
+                "https://*.manus.computer https://*.manus.space https://*.manus.place; "
+                "base-uri 'none'; form-action 'self'"
+            )
         return response
 
     @app.exception_handler(Conflict)
@@ -149,6 +208,75 @@ def create_app(settings=None, store=None, flags=None, agent=None):
             status_code=503,
         )
 
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True}
+
+    @app.get("/api/auth/login")
+    def login(request: Request):
+        if not auth.configured(settings):
+            return RedirectResponse("/", status_code=302)
+        target = auth.login_url(request, settings)
+        response = RedirectResponse(target, status_code=302)
+        response.set_cookie(
+            auth.STATE_COOKIE,
+            request.state.oauth_nonce,
+            max_age=600,
+            httponly=True,
+            secure=True,
+            samesite="none",
+            path="/",
+        )
+        return response
+
+    @app.get("/api/oauth/callback")
+    def oauth_callback(request: Request):
+        code = request.query_params.get("code", "")
+        state = request.query_params.get("state", "")
+        expected = request.cookies.get(auth.STATE_COOKIE, "")
+        parsed = auth.decode_state(state)
+        if (
+            not code
+            or not state
+            or not expected
+            or not hmac.compare_digest(parsed.get("nonce", ""), expected)
+        ):
+            return JSONResponse({"detail": "Invalid or expired sign-in attempt."}, status_code=403)
+        try:
+            user = auth.exchange_code(code, state, settings)
+        except Exception:
+            return JSONResponse({"detail": "Manus sign-in could not be completed."}, status_code=502)
+        response = RedirectResponse("/", status_code=302)
+        response.delete_cookie(auth.STATE_COOKIE, path="/")
+        response.set_cookie(
+            auth.COOKIE_NAME,
+            auth.session_token(user["openId"], user.get("name") or "", settings),
+            max_age=auth.SESSION_SECONDS,
+            httponly=True,
+            secure=True,
+            samesite="none",
+            path="/",
+        )
+        store.audit("auth.login", open_id=user["openId"])
+        return response
+
+    @app.post("/api/auth/logout")
+    def logout():
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(auth.COOKIE_NAME, path="/")
+        response.delete_cookie("gonogo_session", path="/")
+        return response
+
+    @app.get("/api/auth/me")
+    def me(request: Request):
+        user = auth.identity(request, settings)
+        return {
+            "authenticated": bool(user),
+            "auth_required": auth.configured(settings),
+            "user": {"name": user["name"], "open_id": user["open_id"]} if user else None,
+            "login_url": "/api/auth/login",
+        }
+
     @app.get("/api/health")
     def health():
         services = settings.readiness()
@@ -157,14 +285,19 @@ def create_app(settings=None, store=None, flags=None, agent=None):
             "services": services,
             "provider": settings.llm_provider,
             "model": settings.agent_model,
-            "mode": "local sandbox",
+            "mode": "hosted" if settings.hosted else "local sandbox",
+            "auth": auth.configured(settings),
         }
 
     @app.get("/api/session")
     def current_session(request: Request, response: Response):
+        user = auth.identity(request, settings)
         existing = session(request)
         if existing:
-            return {"csrf": existing["csrf"]}
+            return {
+                "csrf": existing["csrf"],
+                "user": {"name": user["name"]} if user else None,
+            }
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         store.put(
             "session",
@@ -175,8 +308,15 @@ def create_app(settings=None, store=None, flags=None, agent=None):
                 "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat(),
             },
         )
-        response.set_cookie("gonogo_session", token, httponly=True, samesite="strict", max_age=28800)
-        return {"csrf": csrf}
+        response.set_cookie(
+            "gonogo_session",
+            token,
+            httponly=True,
+            secure=secure_cookies,
+            samesite="none" if secure_cookies else "strict",
+            max_age=28800,
+        )
+        return {"csrf": csrf, "user": {"name": user["name"]} if user else None}
 
     @app.get("/api/connections")
     def connections():
@@ -247,7 +387,7 @@ def create_app(settings=None, store=None, flags=None, agent=None):
     @app.get("/api/events")
     async def events(request: Request):
         async def stream():
-            latest = store.events(1)
+            latest = await asyncio.to_thread(store.events, 1)
             latest_id = latest[0]["id"] if latest else 0
             last_event_id = request.headers.get("last-event-id")
             try:
@@ -261,7 +401,9 @@ def create_app(settings=None, store=None, flags=None, agent=None):
             yield f"retry: 3000\nevent: ready\ndata: {json.dumps({'cursor': cursor, 'connected_at': now()})}\n\n"
             last_heartbeat = asyncio.get_running_loop().time()
             while not await request.is_disconnected():
-                updates = store.events_after(cursor, limit=100)
+                # DB I/O runs in a worker thread so a remote database never
+                # stalls other requests sharing this event loop.
+                updates = await asyncio.to_thread(store.events_after, cursor, 100)
                 for event in updates:
                     cursor = event["id"]
                     payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
@@ -271,7 +413,7 @@ def create_app(settings=None, store=None, flags=None, agent=None):
                 if not updates and current_time - last_heartbeat >= 15:
                     yield ": heartbeat\n\n"
                     last_heartbeat = current_time
-                await asyncio.sleep(1)
+                await asyncio.sleep(1 if settings.database_url.startswith("sqlite") else 2)
 
         return StreamingResponse(
             stream(),

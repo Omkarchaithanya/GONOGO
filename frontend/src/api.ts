@@ -1,9 +1,17 @@
 let csrf = "";
+export class AuthRequiredError extends Error {
+  loginUrl = "/api/auth/login";
+  constructor(message = "Sign in with Manus to open Mission Control.") {
+    super(message);
+    this.name = "AuthRequiredError";
+  }
+}
 export async function initializeSession() {
   const response = await fetch("/api/session", { credentials: "same-origin" });
+  if (response.status === 401) throw new AuthRequiredError();
   if (!response.ok)
     throw new Error(
-      "Cannot connect to the local backend. Restart the server and refresh.",
+      "Cannot connect to the Mission Control backend. Refresh and retry.",
     );
   const value = await response.json();
   csrf = value.csrf;
@@ -38,11 +46,13 @@ export async function api<T>(
       );
     }
     throw new Error(
-      "Could not reach the local backend. Check that it is running and retry.",
+      "Could not reach the Mission Control backend. Check the connection and retry.",
     );
   }
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401 && result.code === "auth_required")
+      throw new AuthRequiredError();
     if (response.status === 403 && result.code === "csrf_expired" && !retried) {
       await initializeSession();
       return api<T>(path, body, true);

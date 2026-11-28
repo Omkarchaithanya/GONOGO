@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr = SecretStr("")
     openai_model: str = "gpt-4.1-mini"
     database_url: str = "sqlite:///./gonogo.db"
+    manus_jwt_secret: SecretStr = SecretStr("")
+    manus_oauth_api_url: str = ""
+    manus_oauth_portal_url: str = ""
+    manus_project_id: str = ""
+    allowed_origins: str = ""
     autonomy_flag: str = "vigil_autonomy"
     enabled_flag: str = "vigil_enabled"
     experiment_flag: str = "vigil_reply_style"
@@ -51,3 +56,7 @@ class Settings(BaseSettings):
 
     def agent_identity(self):
         return {"provider": self.llm_provider, "model": self.agent_model}
+
+    @property
+    def hosted(self) -> bool:
+        return bool(self.manus_jwt_secret.get_secret_value() and self.manus_project_id)

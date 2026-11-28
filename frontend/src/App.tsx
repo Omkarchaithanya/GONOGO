@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   Activity,
@@ -15,6 +15,7 @@ import {
   Inbox,
   LoaderCircle,
   LockKeyhole,
+  LogOut,
   PlugZap,
   Moon,
   Plus,
@@ -25,7 +26,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { api, initializeSession } from "./api";
+import { api, AuthRequiredError, initializeSession } from "./api";
 import Connections from "./Connections";
 import Overview from "./Overview";
 import AgentRunMap from "./AgentRunMap";
@@ -68,6 +69,28 @@ const time = (value?: string) =>
     : "—";
 const label = (value: string) => value.replaceAll("_", " ");
 const json = (value: unknown) => JSON.stringify(value, null, 2);
+const slug = (name: Tab) => name.toLowerCase().replaceAll(" ", "-");
+const route = () => {
+  const [path, id] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const found = tabs.find((item) => slug(item.name) === path.toLowerCase());
+  let lead: string | null = null;
+  if (id) {
+    try {
+      lead = decodeURIComponent(id);
+    } catch {
+      lead = null;
+    }
+  }
+  return {
+    tab: found?.name ?? "Overview",
+    lead,
+  };
+};
+const titleCase = (value: string) =>
+  label(value)
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 
 function Badge({ value }: { value: string }) {
   const v = value.toLowerCase();
@@ -125,13 +148,14 @@ function Spinner() {
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null),
     [loading, setLoading] = useState(true);
+  const [authRequired, setAuthRequired] = useState(false);
   const [state, setState] = useState<State | null>(null),
-    [tab, setTab] = useState<Tab>("Overview"),
+    [tab, setTab] = useState<Tab>(() => route().tab),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState("");
   const [newLead, setNewLead] = useState(false),
-    [selected, setSelected] = useState<string | null>(null),
+    [selected, setSelected] = useState<string | null>(() => route().lead),
     [audit, setAudit] = useState(false),
     [connected, setConnected] = useState(false),
     [stopping, setStopping] = useState(false);
@@ -149,6 +173,19 @@ export default function App() {
   const refreshInFlight = useRef(false);
   const refreshQueued = useRef(false);
   const requestKey = useRef(crypto.randomUUID());
+  const mainRef = useRef<HTMLElement>(null);
+  const previousTab = useRef(tab);
+  const navigate = useCallback((name: Tab, leadId?: string | null) => {
+    setTab(name);
+    if (leadId !== undefined) setSelected(leadId);
+    setError("");
+    const path = `#/${slug(name)}${
+      name === "Inbox" && leadId ? `/${encodeURIComponent(leadId)}` : ""
+    }`;
+    if (window.location.hash !== path) {
+      window.history.pushState(null, "", path);
+    }
+  }, []);
   const refresh = useCallback(async () => {
     if (refreshInFlight.current) {
       refreshQueued.current = true;
@@ -165,7 +202,8 @@ export default function App() {
       setSyncedAt(new Date().toISOString());
       setSyncError(false);
       setRetrying(false);
-    } catch {
+    } catch (e) {
+      if (e instanceof AuthRequiredError) setAuthRequired(true);
       setSyncError(true);
       setRetrying(true);
     } finally {
@@ -179,10 +217,11 @@ export default function App() {
   useEffect(() => {
     async function boot() {
       try {
-        setHealth(await api<Health>("/api/health"));
         await initializeSession();
+        setHealth(await api<Health>("/api/health"));
       } catch (e) {
-        setError((e as Error).message);
+        if (e instanceof AuthRequiredError) setAuthRequired(true);
+        else setError((e as Error).message);
       } finally {
         setLoading(false);
       }
@@ -190,7 +229,7 @@ export default function App() {
     void boot();
   }, []);
   useEffect(() => {
-    if (loading) return;
+    if (loading || authRequired) return;
     void refresh();
     const source = new EventSource("/api/events");
     source.onopen = () => setConnected(true);
@@ -227,15 +266,45 @@ export default function App() {
     return () => {
       source.close();
     };
-  }, [loading, refresh]);
+  }, [loading, authRequired, refresh]);
   useEffect(() => {
-    if (loading) return;
+    if (loading || authRequired) return;
     const interval = window.setInterval(
       () => void refresh(),
       retrying ? 3000 : 15000,
     );
     return () => clearInterval(interval);
-  }, [loading, refresh, retrying]);
+  }, [loading, authRequired, refresh, retrying]);
+  useEffect(() => {
+    const onPopState = () => {
+      const next = route();
+      setTab(next.tab);
+      setSelected(next.lead);
+      setBuyer(false);
+      setExposureError("");
+      setError("");
+    };
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("hashchange", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("hashchange", onPopState);
+    };
+  }, []);
+  useEffect(() => {
+    const path = `#/${slug(tab)}${
+      tab === "Inbox" && selected ? `/${encodeURIComponent(selected)}` : ""
+    }`;
+    if (window.location.hash !== path) {
+      window.history.replaceState(null, "", path);
+    }
+  }, [tab, selected]);
+  useEffect(() => {
+    if (previousTab.current === tab) return;
+    previousTab.current = tab;
+    window.scrollTo({ top: 0, behavior: "auto" });
+    mainRef.current?.focus({ preventScroll: true });
+  }, [tab]);
   const action = async (
     name: string,
     path: string,
@@ -252,6 +321,7 @@ export default function App() {
       return result;
     } catch (e) {
       setError((e as Error).message);
+      await refresh();
       throw e;
     } finally {
       setBusy("");
@@ -269,7 +339,36 @@ export default function App() {
   const leads = state?.leads ?? [],
     proposals = state?.proposals ?? [],
     pending = proposals.filter((p) => p.status.toLowerCase() === "pending");
+  const orderedProposals = [...proposals].sort((a, b) => {
+    const aPending = a.status.toLowerCase() === "pending" ? 0 : 1;
+    const bPending = b.status.toLowerCase() === "pending" ? 0 : 1;
+    return (
+      aPending - bPending ||
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  });
   const lead = leads.find((l) => l.id === selected) ?? leads[0];
+  const pendingDelivery = lead
+    ? proposals.find(
+        (p) =>
+          p.action === "deliver" &&
+          p.payload.lead_id === lead.id &&
+          p.status.toLowerCase() === "pending",
+      )
+    : undefined;
+  const enrolled = Boolean(lead?.experiment_id && lead?.variant_key);
+  const exposureUncertain = lead?.exposure_status === "UNCERTAIN";
+  const exposureSubmitting = lead?.exposure_status === "SUBMITTING";
+  const conversionUncertain = lead?.conversion_status === "UNCERTAIN";
+  const conversionSubmitting = lead?.conversion_status === "SUBMITTING";
+  const experimentStatus = state?.config.experiment_status;
+  const experimentLive = experimentStatus === "running";
+  const experimentEndable = ["running", "paused"].includes(
+    experimentStatus ?? "",
+  );
+  const reviewExpired = review
+    ? new Date(review.expires_at).getTime() <= Date.now()
+    : false;
   const activeRunLead =
     busy === "lead"
       ? leads.find((item) => item.status === "DRAFTING")
@@ -280,14 +379,22 @@ export default function App() {
     state.checks.every((check) => check.status === "GO"),
   );
   const selectLead = (id: string) => {
-    setSelected(id);
+    navigate("Inbox", id);
     setBuyer(false);
     setExposureError("");
   };
   async function openBuyer(item: Lead) {
     setBuyer(true);
     setExposureError("");
-    if (exposed.has(item.id)) return;
+    if (
+      exposed.has(item.id) ||
+      item.exposure_at ||
+      !item.experiment_id ||
+      !item.variant_key ||
+      ["UNCERTAIN", "SUBMITTING"].includes(item.exposure_status ?? "")
+    ) {
+      return;
+    }
     try {
       await action("exposure", `/api/leads/${item.id}/exposure`);
       setExposed((old) => new Set(old).add(item.id));
@@ -310,7 +417,8 @@ export default function App() {
     }
   }
   async function showBrief() {
-    setTab("Morning Brief");
+    setBrief(null);
+    navigate("Morning Brief");
     setBusy("brief");
     try {
       setBrief(await api<Brief>("/api/brief"));
@@ -373,22 +481,55 @@ export default function App() {
         <span>Connecting to Mission Control</span>
       </div>
     );
+  if (authRequired)
+    return (
+      <div className="login-screen">
+        <div className="login-card">
+          <Brand />
+          <h1>Mission Control</h1>
+          <p>
+            Autonomous GTM operations with human approval. Sign in with your
+            Manus account to open this workspace.
+          </p>
+          <a className="primary login-button" href="/api/auth/login">
+            <LockKeyhole size={16} />
+            Sign in with Manus
+          </a>
+          <small>
+            Access is limited to this workspace. Sessions last one year and can
+            be cleared at any time.
+          </small>
+        </div>
+      </div>
+    );
   return (
     <div className={`app-shell ${presenting ? "presenting" : ""}`}>
+      <button
+        className="skip-link"
+        onClick={() => {
+          mainRef.current?.focus();
+          mainRef.current?.scrollIntoView({ block: "start" });
+        }}
+      >
+        Skip to content
+      </button>
       <aside className="sidebar">
         <Brand />
         <div className="workspace-label">
-          WORKSPACE <span>LOCAL</span>
+          WORKSPACE <span>LIVE</span>
         </div>
         <nav aria-label="Main navigation">
           {tabs.map(({ name, icon: Icon }) => (
             <button
               key={name}
               aria-label={name}
+              aria-current={tab === name ? "page" : undefined}
               title={name}
               className={tab === name ? "nav-item active" : "nav-item"}
               onClick={() =>
-                name === "Morning Brief" ? void showBrief() : setTab(name)
+                name === "Morning Brief"
+                  ? void showBrief()
+                  : navigate(name, name === "Inbox" ? selected : undefined)
               }
             >
               <Icon size={18} />
@@ -424,6 +565,22 @@ export default function App() {
             <span>Flight recorder</span>
             <ChevronRight size={14} />
           </button>
+          {health?.auth && (
+            <button
+              className="nav-item"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() =>
+                void fetch("/api/auth/logout", {
+                  method: "POST",
+                  credentials: "same-origin",
+                }).finally(() => window.location.reload())
+              }
+            >
+              <LogOut size={17} />
+              <span>Sign out</span>
+            </button>
+          )}
           <div className="environment">
             <span className={`dot ${connected ? "" : "dim"}`} />
             {connected
@@ -437,7 +594,7 @@ export default function App() {
           </div>
         </div>
       </aside>
-      <main className="main">
+      <main className="main" id="main-content" ref={mainRef} tabIndex={-1}>
         <header className="topbar">
           <div>
             <span className="muted">Workspace</span>
@@ -448,6 +605,10 @@ export default function App() {
             <button
               className="presentation-button"
               aria-pressed={presenting}
+              aria-label={
+                presenting ? "Exit presentation mode" : "Present demo"
+              }
+              title={presenting ? "Exit presentation mode" : "Present demo"}
               onClick={() => setPresenting(!presenting)}
             >
               <Presentation size={16} />
@@ -457,14 +618,19 @@ export default function App() {
             <button
               className="stop-button"
               onClick={() => void stop()}
-              disabled={stopping}
+              disabled={stopping || state?.control.blocked}
+              title={
+                state?.control.blocked
+                  ? "Delivery is already blocked"
+                  : "Emergency stop: block delivery and request a remote stop"
+              }
             >
               {stopping ? (
                 <Spinner />
               ) : (
                 <Square size={12} fill="currentColor" />
               )}
-              Stop agent
+              {state?.control.blocked ? "Agent stopped" : "Stop agent"}
             </button>
           </div>
         </header>
@@ -649,7 +815,7 @@ export default function App() {
             <DemoGuide
               state={state}
               stale={syncError}
-              onNavigate={setTab}
+              onNavigate={(name) => navigate(name)}
               onClose={() => setPresenting(false)}
             />
           )}
@@ -659,10 +825,10 @@ export default function App() {
               health={health}
               stale={syncError}
               streamConnected={connected}
-              onNavigate={setTab}
+              onNavigate={(name) => navigate(name)}
               onAudit={() => setAudit(true)}
               onStartRun={() => {
-                setTab("Inbox");
+                navigate("Inbox");
                 setNewLead(true);
               }}
             />
@@ -689,7 +855,7 @@ export default function App() {
               title="HUMAN CHECKPOINT"
               value={state ? String(pending.length) : " - "}
               icon={<Fingerprint size={17} />}
-              note="Actions pending approval"
+              note={`Action${pending.length === 1 ? "" : "s"} pending approval`}
             />
             <Metric
               title="SANDBOX DELIVERIES"
@@ -699,7 +865,9 @@ export default function App() {
                   : " - "
               }
               icon={<Inbox size={17} />}
-              note={`${leads.filter((l) => l.conversion_at).length} demo requests recorded`}
+              note={`${leads.filter((l) => l.conversion_at).length} demo request${
+                leads.filter((l) => l.conversion_at).length === 1 ? "" : "s"
+              } recorded`}
             />
             <Metric
               title="EXPERIMENT VERDICT"
@@ -718,7 +886,7 @@ export default function App() {
                 setHealth(await api<Health>("/api/health"));
                 await refresh();
               }}
-              onNavigate={(name) => setTab(name)}
+              onNavigate={(name) => navigate(name)}
             />
           )}
           {tab === "Inbox" && (
@@ -877,6 +1045,18 @@ export default function App() {
                             : "No draft is available yet."}
                         </div>
                       )}
+                      {lead.draft && lead.eligible === false && (
+                        <div className="review-required">
+                          <TriangleAlert size={15} />
+                          <div>
+                            <strong>Human review required</strong>
+                            <p>
+                              {lead.eligibility_reason ||
+                                "This reply did not pass the automatic delivery checks."}
+                            </p>
+                          </div>
+                        </div>
+                      )}
                       {lead.error && (
                         <div className="alert error">{lead.error}</div>
                       )}
@@ -889,9 +1069,25 @@ export default function App() {
                               confirm warehouse ingestion.
                             </p>
                           </div>
-                          {exposureError ? (
+                          {!enrolled ? (
+                            <p className="telemetry-note">
+                              This reply was drafted outside a running
+                              experiment. It is a valid sandbox reply, but it
+                              cannot count as an exposure.
+                            </p>
+                          ) : exposureUncertain ? (
+                            <p className="telemetry-note bad-text">
+                              Exposure outcome is uncertain. Inspect the
+                              warehouse evidence in Flagsmith before taking any
+                              further action; GoNoGo will not replay it.
+                            </p>
+                          ) : exposureSubmitting ? (
+                            <p className="telemetry-note">
+                              <Spinner /> Exposure submission is in progress…
+                            </p>
+                          ) : exposureError ? (
                             <>
-                              <p className="bad-text">
+                              <p className="telemetry-note bad-text">
                                 Exposure not confirmed: {exposureError}
                               </p>
                               <button
@@ -902,14 +1098,26 @@ export default function App() {
                                 Retry exposure
                               </button>
                             </>
-                          ) : !exposed.has(lead.id) ? (
-                            <p>
+                          ) : !exposed.has(lead.id) && !lead.exposure_at ? (
+                            <p className="telemetry-note">
                               <Spinner /> Recording exposure…
+                            </p>
+                          ) : conversionUncertain ? (
+                            <p className="telemetry-note bad-text">
+                              Demo-request outcome is uncertain. Inspect the
+                              warehouse evidence in Flagsmith before retrying;
+                              GoNoGo will not replay it.
                             </p>
                           ) : (
                             <button
                               className="primary"
-                              disabled={!!busy || !!lead.conversion_at}
+                              disabled={
+                                !!busy ||
+                                !!lead.conversion_at ||
+                                conversionSubmitting ||
+                                conversionUncertain ||
+                                !lead.exposure_at
+                              }
                               onClick={() =>
                                 run(
                                   "conversion",
@@ -919,14 +1127,18 @@ export default function App() {
                                 )
                               }
                             >
-                              {lead.conversion_at ? (
+                              {conversionSubmitting ? (
+                                <Spinner />
+                              ) : lead.conversion_at ? (
                                 <CheckCheck size={16} />
                               ) : (
                                 <ArrowRight size={16} />
                               )}{" "}
                               {lead.conversion_at
                                 ? "Demo request queued"
-                                : "Request a demo"}
+                                : conversionSubmitting
+                                  ? "Queueing demo request…"
+                                  : "Request a demo"}
                             </button>
                           )}
                         </div>
@@ -949,7 +1161,12 @@ export default function App() {
                         {!lead.delivered_at && (
                           <button
                             className="secondary"
-                            disabled={!!busy}
+                            disabled={!!busy || !!pendingDelivery}
+                            title={
+                              pendingDelivery
+                                ? "Resolve the pending delivery proposal before regenerating this reply"
+                                : undefined
+                            }
                             onClick={() =>
                               run("draft", `/api/leads/${lead.id}/draft`)
                             }
@@ -959,23 +1176,34 @@ export default function App() {
                             ) : (
                               <RefreshCw size={15} />
                             )}
-                            Retry draft
+                            {lead.draft ? "Regenerate draft" : "Retry draft"}
                           </button>
                         )}
-                        {lead.draft && !lead.delivered_at && (
+                        {lead.draft &&
+                          !lead.delivered_at &&
+                          !pendingDelivery && (
+                            <button
+                              className="primary"
+                              disabled={
+                                !!busy ||
+                                state?.policy.mode === "observe" ||
+                                state?.control.blocked
+                              }
+                              onClick={() =>
+                                propose({ action: "deliver", lead_id: lead.id })
+                              }
+                            >
+                              <Fingerprint size={16} />
+                              Propose delivery
+                            </button>
+                          )}
+                        {pendingDelivery && (
                           <button
-                            className="primary"
-                            disabled={
-                              !!busy ||
-                              state?.policy.mode === "observe" ||
-                              state?.control.blocked
-                            }
-                            onClick={() =>
-                              propose({ action: "deliver", lead_id: lead.id })
-                            }
+                            className="secondary"
+                            onClick={() => navigate("Approvals")}
                           >
                             <Fingerprint size={16} />
-                            Propose delivery
+                            Review pending approval
                           </button>
                         )}
                         {lead.delivered_at && (
@@ -1083,7 +1311,14 @@ export default function App() {
                     <Activity size={18} />
                     Reply-style experiment
                   </h2>
-                  <span className="tiny-label">FLAGSMITH / LIVE EVIDENCE</span>
+                  <span className="experiment-status">
+                    <Badge
+                      value={state?.config.experiment_status ?? "not checked"}
+                    />
+                    <span className="tiny-label">
+                      FLAGSMITH / LIVE EVIDENCE
+                    </span>
+                  </span>
                 </div>
                 <div className="experiment-body">
                   <div>
@@ -1168,23 +1403,33 @@ export default function App() {
                     </div>
                   )}
                 <div className="experiment-footer">
-                  <button
-                    className="primary"
-                    disabled={!!busy || !launchReady}
-                    title={
-                      launchReady
-                        ? "Create a launch proposal for human review"
-                        : "Run preflight and resolve every blocker first"
-                    }
-                    onClick={() => propose({ action: "launch" })}
-                  >
-                    {launchReady ? (
-                      <Fingerprint size={16} />
-                    ) : (
-                      <ShieldCheck size={16} />
-                    )}
-                    {launchReady ? "Propose launch" : "Resolve preflight first"}
-                  </button>
+                  {experimentLive ? (
+                    <span className="experiment-live-state">
+                      <Badge value="running" />
+                      Experiment is running. Refresh evidence or end it with a
+                      reviewed proposal.
+                    </span>
+                  ) : (
+                    <button
+                      className="primary"
+                      disabled={!!busy || !launchReady}
+                      title={
+                        launchReady
+                          ? "Create a launch proposal for human review"
+                          : "Run preflight and resolve every blocker first"
+                      }
+                      onClick={() => propose({ action: "launch" })}
+                    >
+                      {launchReady ? (
+                        <Fingerprint size={16} />
+                      ) : (
+                        <ShieldCheck size={16} />
+                      )}
+                      {launchReady
+                        ? "Propose launch"
+                        : "Resolve preflight first"}
+                    </button>
+                  )}
                   <button
                     className="secondary"
                     disabled={!!busy || !state?.config.experiment_id}
@@ -1200,7 +1445,12 @@ export default function App() {
                   </button>
                   <button
                     className="secondary"
-                    disabled={!!busy}
+                    disabled={!!busy || !experimentEndable}
+                    title={
+                      experimentEndable
+                        ? "Create an end-experiment proposal for human review"
+                        : "No running or paused experiment is recorded"
+                    }
                     onClick={() => propose({ action: "stop_experiment" })}
                   >
                     Propose end experiment
@@ -1215,7 +1465,7 @@ export default function App() {
                     Propose winner rollout
                   </button>
                 </div>
-                {!launchReady ? (
+                {!launchReady && !experimentLive ? (
                   <p className="experiment-launch-note">
                     Launch proposals unlock when all four live preflight checks
                     return GO.
@@ -1263,7 +1513,7 @@ export default function App() {
                   <span className="count">{proposals.length}</span>
                 </h2>
                 <span className="small muted">
-                  Exact payload · 10-minute approval window
+                  {pending.length} pending · exact payload · 10-minute window
                 </span>
               </div>
               <section className="panel proposal-list">
@@ -1276,7 +1526,7 @@ export default function App() {
                     from the inbox. The exact action will appear here.
                   </Empty>
                 ) : (
-                  proposals.map((p) => (
+                  orderedProposals.map((p) => (
                     <div className="proposal-row" key={p.id}>
                       <div className="proposal-icon">
                         <Fingerprint size={20} />
@@ -1324,7 +1574,7 @@ export default function App() {
                     {Object.entries(brief.counts).map(([key, value]) => (
                       <div key={key}>
                         <strong>{value}</strong>
-                        <span>{label(key)}</span>
+                        <span>{titleCase(key)}</span>
                       </div>
                     ))}
                   </div>
@@ -1340,7 +1590,7 @@ export default function App() {
                       )}
                       <button
                         className="secondary"
-                        onClick={() => setTab("Approvals")}
+                        onClick={() => navigate("Approvals")}
                       >
                         Open approvals
                         <ArrowRight size={15} />
@@ -1475,11 +1725,20 @@ export default function App() {
             </div>
           )}
           <div className="review-top">
-            <Badge value={review.status} />
+            <Badge value={reviewExpired ? "expired" : review.status} />
             <span className="small muted">
               Expires {time(review.expires_at)}
             </span>
           </div>
+          {reviewExpired && review.status.toLowerCase() === "pending" && (
+            <div className="alert warning">
+              <Clock3 size={17} />
+              <span>
+                This approval window has expired. Create a new proposal to
+                review the action again.
+              </span>
+            </div>
+          )}
           <p className="muted small">
             Inspect the target, action, and payload. Approval applies only to
             this proposal; changed configuration requires a new one.
@@ -1503,7 +1762,7 @@ export default function App() {
               <pre>{json(review.result)}</pre>
             </details>
           )}
-          {review.status.toLowerCase() === "pending" && (
+          {review.status.toLowerCase() === "pending" && !reviewExpired && (
             <>
               <label className="checkbox">
                 <input
@@ -1532,11 +1791,7 @@ export default function App() {
                 </button>
                 <button
                   className="primary"
-                  disabled={
-                    !ack ||
-                    !!busy ||
-                    new Date(review.expires_at).getTime() <= Date.now()
-                  }
+                  disabled={!ack || !!busy || reviewExpired}
                   onClick={() => void approve()}
                 >
                   {busy === "approve" ? <Spinner /> : <Fingerprint size={17} />}
@@ -1544,6 +1799,13 @@ export default function App() {
                 </button>
               </div>
             </>
+          )}
+          {review.status.toLowerCase() === "pending" && reviewExpired && (
+            <div className="modal-actions">
+              <button className="secondary" onClick={() => setReview(null)}>
+                Close
+              </button>
+            </div>
           )}
         </Modal>
       )}
@@ -1555,7 +1817,7 @@ export default function App() {
           wide
         >
           <p className="muted small">
-            Persisted operation history. These application records are not
+            The latest 100 persisted application records. These are not
             tamper-proof.
           </p>
           {state?.events.length ? (
@@ -1697,12 +1959,14 @@ function BriefItem({ item }: { item: unknown }) {
     <details className="brief-item">
       <summary>
         {typeof item === "object" && item !== null
-          ? String(
-              (item as Record<string, unknown>).title ??
-                (item as Record<string, unknown>).name ??
-                (item as Record<string, unknown>).action ??
-                (item as Record<string, unknown>).event_type ??
-                "Evidence record",
+          ? titleCase(
+              String(
+                (item as Record<string, unknown>).title ??
+                  (item as Record<string, unknown>).name ??
+                  (item as Record<string, unknown>).action ??
+                  (item as Record<string, unknown>).event_type ??
+                  "Evidence record",
+              ),
             )
           : "Evidence record"}
       </summary>
@@ -1724,15 +1988,24 @@ function Modal({
   wide?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
   useEffect(() => {
     dialog.current?.showModal();
     const el = dialog.current;
-    return () => el?.close();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      el?.close();
+    };
   }, []);
   return (
     <dialog
       ref={dialog}
       className={`modal ${wide ? "wide" : ""}`}
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       onCancel={close}
       onClick={(e) => {
         if (e.target === dialog.current) close();
@@ -1740,8 +2013,10 @@ function Modal({
     >
       <div className="modal-header">
         <div>
-          <p className="eyebrow">{subtitle}</p>
-          <h2>{title}</h2>
+          <p className="eyebrow" id={descriptionId}>
+            {subtitle}
+          </p>
+          <h2 id={titleId}>{title}</h2>
         </div>
         <button
           className="icon-button"

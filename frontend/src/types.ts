@@ -12,12 +12,18 @@ export type Lead = {
     escalation_reason?: string;
   };
   variant?: string;
+  variant_key?: string | null;
+  experiment_id?: number | string | null;
   provider?: string;
   model?: string;
   eligible?: boolean;
+  eligibility_reason?: string;
   error?: string;
+  exposure_at?: string | null;
+  exposure_status?: string | null;
   delivered_at?: string;
   conversion_at?: string;
+  conversion_status?: string | null;
   created_at: string;
 };
 export type Proposal = {
@@ -99,6 +105,8 @@ export type Health = {
   };
   provider: "gemini" | "openai";
   model: string;
+  mode?: "hosted" | "local sandbox";
+  auth?: boolean;
 };
 export type Brief = {
   summary: string;

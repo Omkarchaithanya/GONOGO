@@ -48,7 +48,12 @@ def test_agent_probe_has_no_delivery_or_events(mission):
 
 @pytest.mark.parametrize("provider", ["gemini", "openai"])
 def test_missing_selected_key_never_falls_back(provider):
-    settings = Settings(_env_file=None, llm_provider=provider)
+    settings = Settings(
+        _env_file=None,
+        llm_provider=provider,
+        openai_api_key="",
+        gemini_api_key="",
+    )
     if provider == "gemini":
         settings.openai_api_key = SecretStr("unused")
     else:

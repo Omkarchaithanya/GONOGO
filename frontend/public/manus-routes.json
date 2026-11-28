@@ -1,0 +1,1 @@
+{"routes":[{"path":"/","title":"Overview"},{"path":"/#/overview","title":"Overview"},{"path":"/#/connections","title":"Connections"},{"path":"/#/inbox","title":"Inbox"},{"path":"/#/inbox/:leadId","title":"Lead"},{"path":"/#/preflight","title":"Preflight"},{"path":"/#/approvals","title":"Approvals"},{"path":"/#/morning-brief","title":"Morning Brief"}]}

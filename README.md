@@ -24,7 +24,14 @@ If `uv` cannot write its default cache in a restricted environment:
 $env:UV_CACHE_DIR = Join-Path (Get-Location) '.cache\uv'
 ```
 
-macOS/Linux equivalent: `uv sync --locked`, `uv run python scripts/setup.py`, `cd frontend && npm ci && npm run build`, return to the root, then `uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1`.
+## Run on macOS or Linux
+
+```bash
+uv sync --locked
+./scripts/start.sh
+```
+
+The Unix start script creates `.env` on first run, installs and builds the frontend if `frontend/dist/index.html` is missing, and then starts the single-worker loopback server. To rebuild after UI changes, run `npm run build` inside `frontend/` and restart the backend.
 
 ## Connect live services
 
@@ -55,9 +62,19 @@ Optional Flagsmith segment: trait `segment = enterprise` overrides `vigil_autono
 | `FLAGSMITH_PROJECT_ID` | Optional reference for your project |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Live structured drafting and constrained patch suggestions |
 | `FLAGSMITH_API_URL` | Defaults to Cloud Management API; SDK runtime targets Cloud |
-| `DATABASE_URL` | SQLite location; defaults to `sqlite:///./gonogo.db` |
+| `DATABASE_URL` | SQLite (default `sqlite:///./gonogo.db`) or MySQL/TiDB (`mysql://…`, TLS verified automatically) |
+| `MANUS_JWT_SECRET`, `MANUS_PROJECT_ID`, `MANUS_OAUTH_API_URL`, `MANUS_OAUTH_PORTAL_URL` | Set by the hosting platform; when present, every app API requires Manus sign-in |
 
-Self-hosting, PostgreSQL, public deployment and multi-worker operation are outside this release. Do not change the API URL to a self-hosted service without also implementing and testing runtime/event endpoint configuration.
+## Hosted deployment
+
+The same codebase runs as a permanent website. The root `Dockerfile` builds the React UI and serves it with the FastAPI backend on `$PORT` (default 3000); `/healthz` is the unauthenticated readiness probe.
+
+- **Storage:** with a `mysql://` `DATABASE_URL` the app uses a pooled PyMySQL engine with verified TLS, and Alembic migrations run on startup. The approval `claim()` stays a single-winner conditional update, so double approvals are still impossible. Dashboard polling reads everything in one session.
+- **Access:** when the `MANUS_*` variables are present, all `/api/*` routes except health and sign-in return `401 auth_required` until the user signs in with Manus. The session is an HS256 `webdev_app_session` JWT bound to the project ID. The OAuth callback validates a single-use state nonce. CSRF and same-origin checks still guard every write.
+- **Local mode is unchanged:** without those variables the app keeps the loopback-only, no-login sandbox behaviour above.
+- Set Flagsmith and LLM keys as project secrets on the host, never in the repository.
+
+Do not change the Flagsmith API URL to a self-hosted service without also implementing and testing runtime/event endpoint configuration.
 
 ## How it works
 
@@ -110,9 +127,13 @@ uv run python -m compileall -q backend
 
 Inside `frontend/`: `npm run build` performs TypeScript checking and the production build. Provider fakes exist only in automated tests. Live checks require your own configured accounts.
 
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs the backend tests, Ruff, Python compilation, frontend formatting, TypeScript, and the production build on every push and pull request.
+
 See [the verification record](docs/verification.md) for tested behavior and remaining live-account checks. Use `npm run format` / `npm run format:check` to maintain frontend formatting.
 
 Local API documentation is available at `/api/docs`. Main routes: `/api/leads`, `/api/preflight`, `/api/proposals`, `/api/approvals/{id}/approve`, `/api/emergency-stop`, `/api/experiments/{id}/refresh`, `/api/events`, and `/api/brief`. All mutations require `X-CSRF-Token`; the browser manages the HTTP-only session cookie. No API accepts arbitrary filesystem paths, external recipient addresses, management endpoints or executable tool calls.
+
+The dashboard uses shareable hash routes such as `#/overview`, `#/inbox/<lead-id>`, `#/preflight`, and `#/morning-brief`. Browser back/forward navigation, refresh, and direct links preserve the active workspace.
 
 ## Demo and limitations
 
