@@ -1782,7 +1782,13 @@ export default function App() {
             </div>
           )}
           <div className="review-top">
-            <Badge value={reviewExpired ? "expired" : review.status} />
+            <Badge
+              value={
+                reviewExpired && review.status.toLowerCase() === "pending"
+                  ? "expired"
+                  : review.status
+              }
+            />
             <span className="small muted">
               Expires {time(review.expires_at)}
             </span>
