@@ -1,18 +1,7 @@
-import {
-  Activity,
-  ArrowDown,
-  ArrowRight,
-  Bot,
-  CircleDot,
-  Flag,
-  Fingerprint,
-  Radio,
-  ShieldCheck,
-  Workflow,
-  Zap,
-} from "lucide-react";
+import { Activity, ArrowRight, Bot, Radio, Workflow } from "lucide-react";
 import type { AuditEvent, State, Health } from "./types";
 import AgentRunMap from "./AgentRunMap";
+import LaunchPoll from "./LaunchPoll";
 type Destination = "Connections" | "Inbox" | "Preflight" | "Approvals";
 type TraceTone = "good" | "warn" | "bad" | "neutral";
 type TraceItem = { title: string; detail: string; tone: TraceTone };
@@ -190,6 +179,8 @@ export default function Overview({
   onNavigate,
   onAudit,
   onStartRun,
+  onPoll,
+  polling,
 }: {
   state: State | null;
   health: Health | null;
@@ -198,6 +189,8 @@ export default function Overview({
   onNavigate: (tab: Destination) => void;
   onAudit: () => void;
   onStartRun: () => void;
+  onPoll: () => void;
+  polling: boolean;
 }) {
   const pending =
     state?.proposals.filter((p) => p.status === "PENDING").length ?? 0;
@@ -271,9 +264,7 @@ export default function Overview({
       ? `last check recorded · ${dateStamp(latestFlagsmithCheck.created_at)} IST`
       : "credentials configured · check not recorded";
   const result = state?.snapshots[0];
-  const policyKnown = !!state && !state.policy.error && !stale;
   const checks = state?.checks ?? [];
-  const passedChecks = checks.filter((check) => check.status === "GO").length;
   const gate =
     checks.length !== 4
       ? checks.length === 0
@@ -284,7 +275,6 @@ export default function Overview({
         : checks.every((check) => check.status === "GO")
           ? "GO"
           : "HOLD";
-  const gateProgress = checks.length ? passedChecks / 4 : 0;
   const next: Destination = !health?.configured
     ? "Connections"
     : stale
@@ -311,177 +301,43 @@ export default function Overview({
   ];
   return (
     <div className="overview">
-      <section
-        className={`launch-gate-panel gate-${gate.toLowerCase().replaceAll(" ", "-")}`}
-      >
-        <div className="gate-readout">
-          <div
-            className="gate-ring"
-            role="img"
-            aria-label={`${passedChecks} of 4 preflight checks passed; gate ${gate.toLowerCase()}`}
-          >
-            <svg viewBox="0 0 112 112" aria-hidden="true">
-              <circle className="gate-track" cx="56" cy="56" r="48" />
-              <circle
-                className="gate-progress"
-                cx="56"
-                cy="56"
-                r="48"
-                pathLength="100"
-                strokeDasharray={`${gateProgress * 100} 100`}
-              />
-            </svg>
-            <span>
-              <strong>
-                {passedChecks}
-                <small>/4</small>
-              </strong>
-              <small>passed</small>
-            </span>
-          </div>
-          <div className="gate-copy">
-            <span className="section-kicker">PREFLIGHT DECISION</span>
-            <strong>{gate}</strong>
-            <small className="gate-timestamp">
-              {checks[0]?.checked_at
-                ? `Checked ${new Date(checks[0].checked_at).toLocaleString(
-                    "en-IN",
-                    {
-                      timeZone: "Asia/Kolkata",
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: false,
-                    },
-                  )} IST`
-                : "No preflight record yet"}
-            </small>
-            <p>
-              {gate === "GO"
-                ? "All four checks passed. Review before proposing a launch."
-                : gate === "NO GO"
-                  ? `${4 - passedChecks} check${4 - passedChecks === 1 ? "" : "s"} need attention before launch.`
-                  : gate === "HOLD"
-                    ? "A check needs evidence. GoNoGo will not guess."
-                    : "Run the four checks to see whether launch is safe."}
-            </p>
-          </div>
-          <button
-            className="gate-open"
-            onClick={() => onNavigate("Preflight")}
-            aria-label="Inspect preflight checks"
-          >
-            <span>Inspect checks</span>
-            <ArrowRight size={16} />
-          </button>
-        </div>
-      </section>
-      <section className="command-stage">
-        <div className="stage-copy">
-          <span className="section-kicker">
-            <Radio size={14} /> VIGIL / OPERATIONS
-          </span>
-          <h2>
-            Let intelligence flow.
-            <br />
-            <em>Keep control.</em>
-          </h2>
-          <p>
-            Every reply has a policy. Every launch has a decision. Every action
-            leaves evidence.
-          </p>
-          <button className="primary" onClick={() => onNavigate(next)}>
-            {next === "Connections"
-              ? "Connect your services"
-              : next === "Approvals"
-                ? `Review ${pending} pending actions`
-                : next === "Preflight"
-                  ? "Verify launch readiness"
-                  : "Open the lead inbox"}
-            <ArrowRight size={17} />
-          </button>
-          <span className="stage-foot">
-            {state?.control.blocked
-              ? "DELIVERY STOPPED LOCALLY"
-              : policyKnown
-                ? `FLAGSMITH POLICY / ${state?.policy.mode.toUpperCase()}`
-                : "AWAITING VERIFIED RUNTIME POLICY"}
-          </span>
-        </div>
-        <div
-          className="signal-map"
-          aria-label="Service topology with live backend status"
-        >
-          <div className="map-heading">
-            <span>SERVICE TOPOLOGY</span>
-            <span>FIXED PATH · LIVE STATUS</span>
-          </div>
-          <button
-            className={`signal-node ${policyKnown ? "verified" : ""}`}
-            onClick={() => onNavigate("Connections")}
-          >
-            <span className="node-icon">
-              <Flag size={20} />
-            </span>
-            <span>
-              <strong>Flagsmith</strong>
-              <small>
-                {policyKnown
-                  ? `Policy read · ${state?.policy.mode}`
-                  : health?.services.flagsmith
-                    ? "Policy not verified"
-                    : "Credentials needed"}
-              </small>
-            </span>
-            <CircleDot size={16} />
-          </button>
-          <div className="signal-link">
-            <span /> <small>runtime permissions</small>
-            <ArrowDown size={13} />
-          </div>
-          <button
-            className="signal-node agent-node"
-            onClick={() => onNavigate("Connections")}
-          >
-            <span className="node-icon">
-              <Bot size={22} />
-            </span>
-            <span>
-              <strong>Vigil agent</strong>
-              <small>
-                {health?.model ?? state?.config.model ?? "Provider not loaded"}{" "}
-                · {providerStatus}
-              </small>
-            </span>
-            <Zap size={17} />
-          </button>
-          <div className="signal-link">
-            <span />
-            <small>validated drafts</small>
-            <ArrowDown size={13} />
-          </div>
-          <button
-            className="signal-node"
-            onClick={() => onNavigate("Approvals")}
-          >
-            <span className="node-icon">
-              <Fingerprint size={21} />
-            </span>
-            <span>
-              <strong>Human checkpoint</strong>
-              <small>
-                {state ? `${pending} awaiting a decision` : "Awaiting backend"}
-              </small>
-            </span>
-            <ShieldCheck size={17} />
-          </button>
-          <p className="map-caption">
-            The connections are the system design. Status labels come from the
-            backend; execution events appear in the trace below.
-          </p>
-        </div>
-      </section>
+      <LaunchPoll
+        state={state}
+        health={health}
+        stale={stale}
+        polling={polling}
+        pending={pending}
+        next={next}
+        ctaLabel={
+          next === "Connections"
+            ? "Connect your services"
+            : next === "Approvals"
+              ? `Review ${pending} pending action${pending === 1 ? "" : "s"}`
+              : next === "Preflight"
+                ? "Verify launch readiness"
+                : "Open the lead inbox"
+        }
+        onPoll={onPoll}
+        onNavigate={onNavigate}
+        agent={{
+          model: `${providerName} · ${health?.model ?? state?.config.model ?? "model"}`,
+          word: !providerKeyConfigured
+            ? "NO KEY"
+            : matchingProviderTest
+              ? providerTestDetails.status === "CONNECTED"
+                ? "GO"
+                : "NO GO"
+              : "----",
+          tone: !providerKeyConfigured
+            ? "nogo"
+            : matchingProviderTest
+              ? providerTestDetails.status === "CONNECTED"
+                ? "go"
+                : "nogo"
+              : "neutral",
+          detail: providerStatus,
+        }}
+      />
       <section className="panel run-trace" aria-labelledby="run-trace-title">
         <div className="trace-heading">
           <div>

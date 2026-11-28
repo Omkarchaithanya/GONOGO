@@ -7,6 +7,20 @@ from backend.config import Settings
 from backend.db import Base, Store, now
 from backend.service import Mission
 
+_APP_ENV = (
+    "FLAGSMITH_ENVIRONMENT_KEY", "FLAGSMITH_ORG_API_KEY", "FLAGSMITH_EXPERIMENT_ID",
+    "FLAGSMITH_PROJECT_ID", "FLAGSMITH_API_URL", "GEMINI_API_KEY", "GEMINI_MODEL",
+    "OPENAI_API_KEY", "OPENAI_MODEL", "LLM_PROVIDER", "DATABASE_URL",
+    "MANUS_JWT_SECRET", "MANUS_PROJECT_ID", "MANUS_OAUTH_API_URL", "MANUS_OAUTH_PORTAL_URL",
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated_env(monkeypatch):
+    """Tests never read real deployment credentials from the process environment."""
+    for name in _APP_ENV:
+        monkeypatch.delenv(name, raising=False)
+
 
 class FakeFlags:
     """Provider double exclusively for tests; never imported by production code."""

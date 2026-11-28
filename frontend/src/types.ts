@@ -43,6 +43,7 @@ export type Check = {
   status: string;
   findings: {
     message: string;
+    status?: string;
     file?: string;
     line?: number;
     suggested_patch?: string;

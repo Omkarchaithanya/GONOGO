@@ -31,6 +31,7 @@ import Connections from "./Connections";
 import Overview from "./Overview";
 import AgentRunMap from "./AgentRunMap";
 import DemoGuide from "./DemoGuide";
+import HoldToArm from "./HoldToArm";
 import type {
   AuditEvent,
   Brief,
@@ -635,7 +636,9 @@ export default function App() {
           </div>
         </header>
         <div className="content">
-          <div className="page-heading">
+          <div
+            className={`page-heading ${tab === "Overview" ? "page-heading-overview" : ""}`}
+          >
             <div>
               <p className="eyebrow">GO / NO-GO OPERATIONS</p>
               <h1>
@@ -831,6 +834,15 @@ export default function App() {
                 navigate("Inbox");
                 setNewLead(true);
               }}
+              polling={busy === "preflight"}
+              onPoll={() =>
+                run(
+                  "preflight",
+                  "/api/preflight",
+                  {},
+                  "Poll complete. Every station reported from live data.",
+                )
+              }
             />
           )}
           <section className="metrics" aria-label="Current operation status">
@@ -1789,14 +1801,15 @@ export default function App() {
                 >
                   Reject action
                 </button>
-                <button
-                  className="primary"
-                  disabled={!ack || !!busy || reviewExpired}
-                  onClick={() => void approve()}
-                >
-                  {busy === "approve" ? <Spinner /> : <Fingerprint size={17} />}
-                  Authorize action
-                </button>
+                <HoldToArm
+                  label="Hold to authorize"
+                  disabled={
+                    !ack || (!!busy && busy !== "approve") || reviewExpired
+                  }
+                  busy={busy === "approve"}
+                  icon={<Fingerprint size={18} />}
+                  onArm={() => void approve()}
+                />
               </div>
             </>
           )}

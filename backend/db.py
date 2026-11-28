@@ -17,9 +17,29 @@ def uid() -> str:
     return str(uuid.uuid4())
 
 
+def canonical(value):
+    """Normalize values whose JSON form differs between storage engines.
+
+    MySQL/TiDB JSON columns return integral floats (e.g. Flagsmith's
+    ``rollout_percentage: 52.0``) as ints, which would otherwise change the
+    approval fingerprint after a round-trip.
+    """
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {str(k): canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [canonical(v) for v in value]
+    return value
+
+
 def digest(value) -> str:
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+        json.dumps(
+            canonical(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode()
     ).hexdigest()
 
 

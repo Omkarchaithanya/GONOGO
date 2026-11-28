@@ -36,6 +36,31 @@ GoNoGo's core idea is strong. It is a human-in-the-loop mission control where **
 
 ## Verification
 
+## Round 3: live keys, redesign, and end-to-end judge test (Nov 28, late)
+
+Run against the real Flagsmith project 55582, experiment 404 and live Gemini, on the hosted MySQL stack.
+
+| Severity | Finding | Fix / outcome |
+|---|---|---|
+| Blocker | **Every approval failed on the hosted site** with "fingerprint mismatch". TiDB's JSON column returns Flagsmith's `52.0` and `50.0` as `52` and `50`, which changes the SHA-256 payload hash. It would also have marked every proposal STALE. | Number-stable canonical hashing (`backend/db.py`) plus a regression test. Re-verified live: `HUMAN_APPROVED → EXPERIMENT_BASELINE_BOUND → APPROVAL_EXECUTED`. |
+| Blocker | Experiment 404 was started outside GoNoGo, so **no lead could run** until a one-time local baseline binding was approved | Binding approved through the UI with the new launch key. `baseline_ready: true`. |
+| Blocker | The warehouse had sat at `pending_connection` since Nov 23. Per Flagsmith docs it connects only when the environment's first event arrives (up to a few hours), so no result could ever appear. | A real sandbox lead ran end to end: Flagsmith variant `value_led`, live policy `assist`, a grounded Gemini draft, an approved sandbox delivery, and **a real SDK exposure event** to start the warehouse connection. |
+| High | The new IBM Plex fonts were inlined as `data:` URIs, which the app's own CSP blocks | Fonts are emitted as hashed files; the CSP stays strict at `font-src 'self'` |
+| High | Two competing hero headlines on Overview pushed the verdict below the fold on mobile | The Launch Poll is the hero; the page `h1` is kept only for screen readers |
+| Medium | The Flight Director station showed STANDBY while a draft awaited review | Shows **YOUR CALL** for pending approvals *and* drafts awaiting review |
+| Medium | One test read real deployment credentials from the environment | An autouse fixture isolates every test from app environment variables |
+| Low | The generic purple and lime palette looked like a default "AI tool" | The launch-console identity, below |
+
+**Redesign: "Every station calls it. You turn the key."**
+- **Launch Poll:** Overview is a flight director's GO / NO-GO roll call. Seven stations (Flagsmith, Vigil AI, Identity, Telemetry, Policy, Data, and you) show split-flap readouts driven only by live data. One NO GO holds the launch.
+- **Hold-to-arm launch key:** approvals need a deliberate press-and-hold (pointer, Space or Enter). A tap does nothing, and the key stays locked until the exact payload is acknowledged.
+- **Identity:** deep warm graphite with phosphor amber for "a human decides", signal green only for GO and alarm red only for NO GO / STOP. Type is IBM Plex Condensed, Sans and Mono, self-hosted. Reduced-motion is respected.
+- **Judging assets:** a timed 2½-minute [demo video script](demo-video-script.md) mapped to the scorecard, a README "what judges should look at first" table, and a clearly-labelled `scripts/simulate_traffic.py` (the FAQ allows simulated traffic).
+
+Verification for this round: 73 tests pass, with Ruff, Prettier, tsc and the build all passing. 18 signed-in tab/viewport combinations (1440, 1024, 390 px) on live data show no console errors, no failed requests and no overflow.
+
+## Verification (round 2)
+
 - **Tests:** 72 backend tests pass (68 original plus 4 new for hosted auth and DSN handling). Ruff, compileall, Prettier, TypeScript, and the Vite production build all pass.
 - **Browser:** 24 tab/viewport combinations (1440, 1024, 768, 390 px) checked in the empty state, plus populated states and a 16-step interaction flow. No horizontal overflow, no JavaScript errors. The only console messages are the expected 503 "Missing Flagsmith environment key" refusals.
 - **Hosted:** checked against the managed TiDB database:

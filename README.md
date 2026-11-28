@@ -2,6 +2,24 @@
 
 **An AI agent wants to act. GoNoGo checks the evidence, asks for approval, and keeps you in control.**
 
+> **Toggle Wars · Track 02: AI Agents and Feature Flags.** Vigil is a sales agent. **Flagsmith is its control plane:**
+> - `vigil_enabled` is the kill switch;
+> - `vigil_autonomy` (observe, assist or act) sets how far it may go;
+> - experiment **`vigil_reply_style`** tests a value-led reply against control on the `demo_requested` metric.
+>
+> Every change goes through a **GO / NO-GO poll** of live Flagsmith data and then a human **hold-to-arm launch key**. Remove Flagsmith and nothing works: policy, assignment, exposures and results all come from it.
+
+### What judges should look at first
+
+| Scorecard line | Where to see it |
+|---|---|
+| Use of Flagsmith | Overview → **Poll the stations**. Live flag policy, experiment 404 status, warehouse readiness. Approved launch, stop, end and rollout actions call the Flagsmith Management API; SDK exposure/conversion events feed Experimentation. |
+| Human approves changes | Approvals → **Inspect action**. Exact payload, SHA-256 fingerprint, then *press and hold* the launch key. A tap does nothing; changed state makes the approval stale. |
+| Clear output | The run trace lights each stage only from persisted backend events. The Morning Brief and Flight recorder show every decision. |
+| Safety | The **Stop agent** control blocks locally first, then flips `vigil_enabled`. The enterprise autonomy ceiling is enforced in code. Rollout is proposed only when the credible interval excludes zero. |
+
+Demo video script: [docs/demo-video-script.md](docs/demo-video-script.md). Judge-style review and fix log: [docs/judge-review.md](docs/judge-review.md).
+
 GoNoGo is a local experimentation control desk for Vigil, a fictional SaaS sales assistant. Flagsmith controls the agent's autonomy, emergency disable switch, reply-style assignment, and experiment results. Gemini or OpenAI drafts replies; a deterministic envelope governs delivery. Everything happens in an explicitly labeled sandbox inbox—no CRM, external email, or real customer data is required.
 
 ## Run on Windows
