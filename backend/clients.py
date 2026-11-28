@@ -47,10 +47,42 @@ def items(value):
     raise ServiceError("Unsupported Flagsmith list response; operation blocked.")
 
 
+# Environment feature states on Feature Versioning v2 environments are addressed
+# by a marker ID; the client routes them to the versioning-aware endpoint.
+_V2_STATE_PATH = re.compile(r"environments/[^/]+/featurestates/v2:(\d+)/")
+
+
+def _typed_value(value):
+    """Encode a raw feature value for the versioning-aware update endpoint."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return {"type": "boolean", "value": "true" if value else "false"}
+    if isinstance(value, int):
+        return {"type": "integer", "value": str(value)}
+    return {"type": "string", "value": str(value)}
+
+
+def _raw_value(value):
+    """Decode a typed feature value into the legacy feature-state form."""
+    if not isinstance(value, dict):
+        return None
+    kind, text = value.get("type"), value.get("value")
+    if kind == "boolean":
+        return str(text).lower() == "true"
+    if kind == "integer":
+        try:
+            return int(text)
+        except (TypeError, ValueError):
+            raise ServiceError("Flagsmith returned an invalid integer value; operation blocked.") from None
+    return text
+
+
 class FlagsmithClient:
     def __init__(self, settings):
         self.settings = settings
         self.sdk = None
+        self._versioned = None
         self.http = httpx.Client(
             timeout=httpx.Timeout(12, connect=4),
             follow_redirects=False,
@@ -78,13 +110,19 @@ class FlagsmithClient:
         return f"environments/{quote(key, safe='')}/{suffix}"
 
     def request(self, method, path, payload=None):
+        match = _V2_STATE_PATH.fullmatch(path)
+        if match:
+            return self._v2_state_request(method, int(match[1]), payload)
+        return self._send(method, self.settings.flagsmith_api_url.rstrip("/") + "/" + path, payload)
+
+    def _send(self, method, url, payload=None):
         key = self.settings.flagsmith_org_api_key.get_secret_value()
         if not key:
             raise ServiceError("Missing Flagsmith organisation API key.")
         try:
             response = self.http.request(
                 method,
-                self.settings.flagsmith_api_url.rstrip("/") + "/" + path,
+                url,
                 headers={"Authorization": f"Api-Key {key}"},
                 json=payload,
             )
@@ -112,6 +150,61 @@ class FlagsmithClient:
                 f"Flagsmith returned HTTP {response.status_code} for {method} request{suffix}"
             )
         return response.json() if response.content else {}
+
+    def _future_url(self, feature_id):
+        base = self.settings.flagsmith_api_url.rstrip("/")
+        if not base.endswith("/v1"):
+            raise ServiceError("Flagsmith API URL must end in /v1 for versioned feature updates.")
+        key = quote(self.settings.flagsmith_environment_key.get_secret_value(), safe="")
+        return f"{base[: -len('/v1')]}/__future__/environments/{key}/features/{feature_id}/"
+
+    def versioned(self):
+        """Whether the environment uses Feature Versioning v2. Cached once known."""
+        if self._versioned is None:
+            environment = self.request("GET", self.path(""))
+            flag = environment.get("use_v2_feature_versioning") if isinstance(environment, dict) else None
+            if not isinstance(flag, bool):
+                raise ServiceError("Could not determine Flagsmith feature versioning; operation blocked.")
+            self._versioned = flag
+        return self._versioned
+
+    @staticmethod
+    def _translate(feature_id, response):
+        default = response.get("environment_default") if isinstance(response, dict) else None
+        if not isinstance(default, dict) or not isinstance(default.get("enabled"), bool):
+            raise ServiceError("Flagsmith returned an unexpected versioned feature state; operation blocked.")
+        return {
+            "id": f"v2:{feature_id}",
+            "feature": feature_id,
+            "enabled": default["enabled"],
+            "feature_state_value": _raw_value(default.get("value")),
+            "multivariate_feature_state_values": [
+                {"multivariate_feature_option": v.get("id"), "percentage_allocation": v.get("weight")}
+                for v in default.get("variants") or []
+                if isinstance(v, dict)
+            ],
+        }
+
+    def _v2_state_request(self, method, feature_id, payload=None):
+        url = self._future_url(feature_id)
+        if method == "GET":
+            return self._translate(feature_id, self._send("GET", url))
+        if method != "PATCH":
+            raise ServiceError(f"Unsupported versioned feature state method {method}.")
+        body = dict(payload or {})
+        default = {}
+        if "enabled" in body:
+            default["enabled"] = bool(body.pop("enabled"))
+        if "feature_state_value" in body:
+            default["value"] = _typed_value(body.pop("feature_state_value"))
+        if "multivariate_feature_state_values" in body:
+            default["variants"] = [
+                {"id": v["multivariate_feature_option"], "weight": v["percentage_allocation"]}
+                for v in body.pop("multivariate_feature_state_values")
+            ]
+        if body:
+            raise ServiceError("Unsupported versioned feature state fields; write blocked.")
+        return self._send("PATCH", url, {"environment_default": default})
 
     def experiment(self):
         ident = self.settings.flagsmith_experiment_id
@@ -159,6 +252,15 @@ class FlagsmithClient:
         }
 
     def feature_state(self, name):
+        if self.versioned():
+            project_id = self.settings.flagsmith_project_id
+            if not project_id:
+                raise ServiceError("Set FLAGSMITH_PROJECT_ID to resolve versioned features.")
+            features = items(self.request("GET", f"projects/{project_id}/features/"))
+            ids = [f.get("id") for f in features if isinstance(f, dict) and f.get("name") == name]
+            if len(ids) != 1 or type(ids[0]) is not int:
+                raise ServiceError(f"Expected one Flagsmith feature named {name}.")
+            return self.request("GET", self.path(f"featurestates/v2:{ids[0]}/"))
         values = items(self.request("GET", self.path("featurestates/")))
         feature_names = {}
         if any(

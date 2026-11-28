@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -52,6 +53,7 @@ def test_feature_state_resolves_numeric_feature_id_from_project_features():
         raise AssertionError(f"Unexpected Flagsmith request: {method} {path}")
 
     client.request = request
+    client._versioned = False
     try:
         assert client.feature_state("vigil_enabled")["id"] == 9
         assert calls == [
@@ -73,6 +75,7 @@ def test_feature_state_keeps_nested_feature_response_compatible():
             "feature_segment": None,
         }
     ]
+    client._versioned = False
     try:
         assert client.feature_state("vigil_enabled")["id"] == 9
     finally:
@@ -126,3 +129,82 @@ def test_single_instance_lock(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match="already running"):
             with single_instance():
                 pass
+
+
+def _v2_client(handler):
+    settings = Settings(
+        _env_file=None,
+        flagsmith_api_url="https://api.flagsmith.com/api/v1/",
+        flagsmith_environment_key="env-key",
+        flagsmith_org_api_key="org-key",
+        flagsmith_project_id=55582,
+    )
+    client = FlagsmithClient(settings)
+    client.http = httpx.Client(transport=httpx.MockTransport(handler))
+    return client
+
+
+def test_versioned_environment_reads_and_writes_through_future_endpoint():
+    future = "/api/__future__/environments/env-key/features/42/"
+    remote = {
+        "environment_default": {
+            "enabled": True,
+            "value": {"type": "string", "value": "assist"},
+            "variants": [{"id": 7, "weight": 50.0}],
+        },
+        "segment_overrides": [],
+    }
+    sent = []
+
+    def handler(request):
+        path = request.url.path
+        assert request.headers["Authorization"] == "Api-Key org-key"
+        if path == "/api/v1/environments/env-key/":
+            return httpx.Response(200, json={"use_v2_feature_versioning": True})
+        if path == "/api/v1/projects/55582/features/":
+            return httpx.Response(200, json={"results": [{"id": 42, "name": "vigil_autonomy"}]})
+        if path == future and request.method == "GET":
+            return httpx.Response(200, json=remote)
+        if path == future and request.method == "PATCH":
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={})
+        raise AssertionError(f"Unexpected request {request.method} {path}")
+
+    client = _v2_client(handler)
+    try:
+        operation = client.state_operation("vigil_autonomy", {"enabled": True, "feature_state_value": "act"})
+        assert operation["path"] == "featurestates/v2:42/"
+        assert operation["before"] == {
+            "id": "v2:42",
+            "enabled": True,
+            "feature_state_value": "assist",
+            "multivariate_feature_state_values": [
+                {"multivariate_feature_option": 7, "percentage_allocation": 50.0}
+            ],
+        }
+        client.request("PATCH", client.path(operation["path"]), operation["body"])
+        client.request(
+            "PATCH",
+            client.path(operation["path"]),
+            {
+                "enabled": False,
+                "multivariate_feature_state_values": [
+                    {"multivariate_feature_option": 7, "percentage_allocation": 0}
+                ],
+            },
+        )
+        assert sent == [
+            {"environment_default": {"enabled": True, "value": {"type": "string", "value": "act"}}},
+            {"environment_default": {"enabled": False, "variants": [{"id": 7, "weight": 0}]}},
+        ]
+    finally:
+        client.close()
+
+
+def test_versioning_detection_fails_closed():
+    client = _v2_client(lambda _request: httpx.Response(200, json={"name": "no flag"}))
+    try:
+        with pytest.raises(ServiceError, match="feature versioning"):
+            client.feature_state("vigil_enabled")
+    finally:
+        client.close()

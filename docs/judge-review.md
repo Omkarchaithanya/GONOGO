@@ -91,3 +91,9 @@ A signed-in Chromium audit covered 7 routes at 1440, 1024 and 390 px and checked
 | Low | Event labels in the run timeline were cut off with an ellipsis ("FLAG ASSIGNMENT RESO…") | Labels wrap |
 
 **New: Agent Cockpit** (`#/cockpit`). This is a flight-path view of the agent run, with a radio-style comms loop, black-box replay and scrubber, run telemetry (model latency, human hold time), and a launch console. It was verified live end to end: a new lead flew through real Flagsmith and Gemini calls in about 13 s, held at YOUR CALL, and was then approved with the hold-to-arm key from the Cockpit. `HUMAN_APPROVED → POLICY_EVALUATED → REPLY_DELIVERED → APPROVAL_EXECUTED`. Two bugs were found and fixed during that test: the gates were unpositioned on a direct load of `#/cockpit`, and a draft awaiting review showed HOLDING instead of YOUR CALL.
+
+## Flagsmith Feature Versioning v2 fix
+
+Live testing showed that the emergency stop could not switch off `vigil_enabled`. The connected environment uses Feature Versioning v2, which rejects the legacy `/featurestates/` writes with HTTP 400. Stop sync, autonomy changes, resume and rollout were all affected, and resume only looked fine because the flag was never actually off.
+
+`FlagsmithClient` now reads `use_v2_feature_versioning` from the environment and caches it. It fails closed when the value is unknown. On v2 environments, reads and writes go through the versioning-aware `/api/__future__/environments/{key}/features/{id}/` endpoint and are translated to the existing feature-state shape, so the service's snapshot, compare, write and read-back logic is unchanged. A live round trip (kill switch off, read back, on, read back) succeeded. Note that this endpoint cannot update flags when change requests are enabled.
