@@ -1,0 +1,12 @@
+{
+  "version": "northstar-1",
+  "product_name": "Northstar",
+  "product": "Northstar (fictional sandbox product)",
+  "facts": {
+    "product": "Northstar is a shared workspace for tracking customer onboarding tasks.",
+    "integration": "Northstar supports CSV import and Slack notifications.",
+    "trial": "Northstar offers a 14-day trial with no credit card required.",
+    "demo": "You can request a product demo using the Request a demo button in this sandbox."
+  }
+}
+
